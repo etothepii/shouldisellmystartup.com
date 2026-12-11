@@ -1,0 +1,320 @@
+/* UI for shouldisellmystartup.com — state lives in localStorage. */
+(function () {
+  'use strict';
+  var K = window.Kelly;
+  var LS_KEY = 'shouldisellmystartup:v1';
+  var DEFAULTS = {
+    fortune: 500e3, stake: 30,
+    salePrice: 20e6, pFail: 15, haircut: 20,
+    pZero: 90, dist: 'pareto',
+    pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9,
+    slack: null
+  };
+  var LABELS = {
+    fortune: 'your outside fortune',
+    stake: 'your share',
+    salePrice: 'the sale price',
+    pFail: 'the chance the deal fails',
+    haircut: 'the failed-deal damage',
+    pZero: 'the chance of zero',
+    pt1p: 'the first point’s probability',
+    pt1x: 'the first point’s value',
+    pt2p: 'the second point’s probability',
+    pt2x: 'the second point’s value'
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = load();
+  var controls = {};
+
+  // ---------- persistence ----------
+  function load() {
+    var s = {}, k, saved = {};
+    try { saved = JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch (e) { saved = {}; }
+    for (k in DEFAULTS) {
+      s[k] = DEFAULTS[k];
+      if (k === 'dist') { if (K.DISTS[saved.dist]) s.dist = saved.dist; }
+      else if (k === 'slack') { if (LABELS[saved.slack]) s.slack = saved.slack; }
+      else if (typeof saved[k] === 'number' && isFinite(saved[k])) s[k] = saved[k];
+    }
+    return s;
+  }
+  function save() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+  }
+
+  // ---------- formatting ----------
+  function money(n) { return (n < 0 ? '−$' : '$') + K.compact(Math.abs(n)); }
+  function moneyInput(n) {
+    if (!isFinite(n)) return '';
+    return n >= 100 ? Math.round(n).toLocaleString('en-US') : String(+n.toFixed(2));
+  }
+  function pctInput(n) { return String(+n.toFixed(n < 1 ? 3 : 2)); }
+  function pct(n) { return pctInput(n) + '%'; }
+  function fmt(key, v) { return K.MONEY_KEYS[key] ? '$' + moneyInput(v) : pct(v); }
+
+  function parse(key, str) {
+    var t = String(str).replace(/[$,%\s]/g, '').toLowerCase();
+    var m = /^(\d*\.?\d+)(k|m|mm|b|bn|t)?$/.exec(t);
+    if (!m) return NaN;
+    var mult = { k: 1e3, m: 1e6, mm: 1e6, b: 1e9, bn: 1e9, t: 1e12 }[m[2]] || 1;
+    if (m[2] && !K.MONEY_KEYS[key]) return NaN;
+    return parseFloat(m[1]) * mult;
+  }
+
+  // ---------- build controls ----------
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ctl]'), function (el) {
+    var key = el.getAttribute('data-ctl'), isMoney = !!K.MONEY_KEYS[key];
+    el.className = 'ctl ' + (isMoney ? 'money' : 'pct');
+    el.innerHTML =
+      (isMoney ? '<span class="affix">$</span>' : '') +
+      '<input type="text" inputmode="decimal" autocomplete="off" aria-label="' + LABELS[key] + '">' +
+      (isMoney ? '' : '<span class="affix">%</span>') +
+      '<button type="button" class="slack" aria-pressed="false" title="Solve for ' + LABELS[key] +
+      ': find the value where Kelly is indifferent">solve</button>';
+    var input = el.querySelector('input'), btn = el.querySelector('button');
+    controls[key] = { el: el, input: input, btn: btn };
+
+    input.addEventListener('input', function () {
+      if (state.slack === key) return;
+      var v = parse(key, input.value);
+      el.classList.toggle('bad', !isFinite(v));
+      if (isFinite(v)) { state[key] = v; update(); }
+    });
+    input.addEventListener('blur', function () { el.classList.remove('bad'); paintInputs(); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') input.blur(); });
+    btn.addEventListener('click', function () {
+      state.slack = state.slack === key ? null : key;
+      update();
+    });
+  });
+
+  Object.keys(K.DISTS).forEach(function (d) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.textContent = K.DISTS[d].label;
+    b.addEventListener('click', function () { state.dist = d; update(); });
+    $('dist').appendChild(b);
+    K.DISTS[d].button = b;
+  });
+
+  $('reset').addEventListener('click', function () {
+    var k; for (k in DEFAULTS) state[k] = DEFAULTS[k];
+    update();
+  });
+
+  // ---------- render ----------
+  function paintInputs() {
+    Object.keys(controls).forEach(function (key) {
+      var c = controls[key], isSlack = state.slack === key;
+      if (document.activeElement !== c.input || isSlack) {
+        c.input.value = K.MONEY_KEYS[key] ? moneyInput(state[key]) : pctInput(state[key]);
+      }
+      c.input.readOnly = isSlack;
+      c.el.classList.toggle('is-slack', isSlack);
+      c.btn.setAttribute('aria-pressed', String(isSlack));
+      c.btn.textContent = isSlack ? 'solved' : 'solve';
+    });
+  }
+
+  function update() {
+    var def = K.DISTS[state.dist];
+    // A slack variable that the chosen distribution does not use makes no sense.
+    if ((state.slack === 'pt2p' || state.slack === 'pt2x') && def.points < 2) state.slack = null;
+    if (state.slack === 'pt1p' && def.noProb) state.slack = null;
+
+    var solved = null;
+    if (state.slack) {
+      solved = K.solve(state, state.slack);
+      if (!solved.error) state[state.slack] = solved.value;
+    }
+    var res = K.evaluate(state);
+    save();
+
+    Object.keys(K.DISTS).forEach(function (d) {
+      K.DISTS[d].button.setAttribute('aria-checked', String(d === state.dist));
+    });
+    $('dist-blurb').textContent = def.blurb;
+    $('row2').hidden = def.points < 2;
+    $('row1').querySelector('.with-prob').hidden = !!def.noProb;
+    $('row1').querySelector('.no-prob').hidden = !def.noProb;
+    $('fit-note').textContent = res.error ? '' :
+      (res.fit.describe ? 'Fitted ' + def.label + ': ' + res.fit.describe + '. ' : '') +
+      'Values are for the whole company.';
+
+    paintInputs();
+    paintVerdict(res, solved);
+    lastRes = res;
+    drawChart(res);
+  }
+
+  function paintVerdict(res, solved) {
+    var v = $('verdict'), notes = [];
+    v.className = 'verdict';
+    $('scores').innerHTML = '';
+    if (res.error) {
+      $('v-eyebrow').textContent = 'Check your inputs';
+      $('v-head').textContent = 'Hmm.';
+      $('v-sub').textContent = res.error;
+      $('notes').innerHTML = '';
+      return;
+    }
+    var other = function (d) { return d === 'sell' ? 'hold' : 'sell'; };
+    var key = state.slack;
+
+    if (solved && !solved.error) {
+      v.classList.add('even');
+      $('v-eyebrow').textContent = 'Kelly is indifferent';
+      $('v-head').textContent = 'Toss-up.';
+      $('v-sub').innerHTML = 'Selling and holding are worth the same to you when ' + LABELS[key] +
+        ' is <strong>' + fmt(key, solved.value) + '</strong>. Above that, ' + solved.above +
+        '. Below it, ' + other(solved.above) + '.';
+    } else {
+      v.classList.add(res.decision);
+      $('v-eyebrow').textContent = 'Kelly says';
+      $('v-head').textContent = res.decision === 'sell' ? 'Sell.' : 'Hold.';
+      $('v-sub').innerHTML = res.decision === 'sell'
+        ? 'Taking the offer is worth a certain <strong>' + money(res.ceSell) + '</strong> to you. Holding on is only worth <strong>' + money(res.ceHold) + '</strong>.'
+        : 'Holding on is worth a certain <strong>' + money(res.ceHold) + '</strong> to you. Taking the offer is only worth <strong>' + money(res.ceSell) + '</strong>.';
+      if (solved && solved.error) {
+        notes.push(solved.always
+          ? 'No break-even exists for ' + LABELS[key] + ': Kelly says ' + solved.always + ' at every value it could take.'
+          : 'No break-even could be found for ' + LABELS[key] + ' with the other inputs as they are.');
+      }
+    }
+
+    var even = solved && !solved.error;
+    $('scores').innerHTML = ['sell', 'hold'].map(function (d) {
+      var ce = d === 'sell' ? res.ceSell : res.ceHold;
+      var ev = d === 'sell' ? res.evSell : res.evHold;
+      var e = d === 'sell' ? res.eSell : res.eHold;
+      var win = !even && res.decision === d;
+      return '<div class="score ' + d + (win ? ' win' : '') + '">' +
+        '<h3>' + (d === 'sell' ? 'Sell now' : 'Hold on') + (win ? '<span class="badge">Kelly’s pick</span>' : '') + '</h3>' +
+        '<div class="big">' + money(ce) + '</div>' +
+        '<div class="cap">worth to you, as a certain payout</div>' +
+        '<dl><dt>Average payout</dt><dd>' + (isFinite(ev) ? money(ev) : 'Unbounded') + '</dd>' +
+        '<dt>Growth of your fortune</dt><dd>×' + K.compact(Math.exp(e - Math.log(state.fortune))) + '</dd>' +
+        '<dt>Expected log-fortune</dt><dd>' + e.toFixed(4) + '</dd></dl></div>';
+    }).join('');
+
+    if (!isFinite(res.evHold)) {
+      notes.push('The fitted tail is so heavy that its average payout is unbounded, so a pure expected-value view would never sell at any price. Kelly weighs how much each outcome changes your life instead.');
+    } else if (!even && (res.evHold > res.evSell) !== (res.decision === 'hold')) {
+      notes.push('Average payout points the other way (' + money(res.evSell) + ' selling against ' + money(res.evHold) + ' holding). Kelly disagrees because you only get to run this startup once.');
+    }
+    if (state.haircut === 0 && state.pFail > 0 && state.pFail < 100) {
+      notes.push('With no damage from a failed deal, the chance of it failing cannot change the answer: a dead deal just puts you back to holding.');
+    }
+    var smaxPct = 100 - state.pZero, def = K.DISTS[state.dist];
+    if (!def.noProb && (state.pt1p > smaxPct + 1e-9 || (def.points > 1 && state.pt2p > smaxPct + 1e-9))) {
+      notes.push('A point with a probability above ' + pct(smaxPct) + ' sits inside the scenarios set to zero. It still shapes the fit but never pays out.');
+    }
+    $('notes').innerHTML = notes.map(function (n) { return '<li>' + n + '</li>'; }).join('');
+  }
+
+  // ---------- chart: chance of at least each payout ----------
+  var lastRes = null, geom = null;
+  var NS = 'http://www.w3.org/2000/svg';
+  function node(tag, attrs, text) {
+    var n = document.createElementNS(NS, tag), k;
+    for (k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function drawChart(res) {
+    var svg = $('chart');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    $('tip').hidden = true;
+    geom = null;
+    if (!res || res.error) { $('chart-sub').textContent = ''; return; }
+
+    var stake = state.stake / 100, f = res.fit, smax = res.smax, def = K.DISTS[state.dist];
+    $('chart-sub').textContent = (state.pZero > 0 ? 'In ' + pct(state.pZero) + ' of scenarios you get nothing. ' : '') +
+      'The curve shows the chance of walking away with at least each amount.';
+
+    var W = svg.clientWidth || 600, H = 300, m = { l: 46, r: 16, t: 26, b: 30 };
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+    // x range (log10 of your payout)
+    var pay = function (s) { return Math.log(stake) / Math.LN10 + f.lnq(s) / Math.LN10; };
+    var xs = [pay(Math.min(smax, 0.98)), pay(smax / 300)];
+    if (res.proceeds > 0) xs.push(Math.log(res.proceeds) / Math.LN10);
+    var pts = [];
+    for (var i = 1; i <= def.points; i++) {
+      var px = state['pt' + i + 'x'] * stake, pp = def.noProb ? smax : state['pt' + i + 'p'] / 100;
+      if (pp <= smax + 1e-12) { pts.push({ x: px, p: pp }); xs.push(Math.log(px) / Math.LN10); }
+    }
+    var x0 = Math.min.apply(null, xs) - 0.4, x1 = Math.max.apply(null, xs) + 0.4;
+    x0 = Math.max(x0, x1 - 14);
+    var X = function (lx) { return m.l + (lx - x0) / (x1 - x0) * (W - m.l - m.r); };
+    var Y = function (p) { return H - m.b - p / smax * (H - m.t - m.b); };
+    var chance = function (lx) { return Math.min(smax, f.sf(Math.pow(10, lx) / stake)); };
+
+    // grid + axes
+    [0, 0.5, 1].forEach(function (t) {
+      svg.appendChild(node('line', { class: 'gridline', x1: m.l, x2: W - m.r, y1: Y(t * smax), y2: Y(t * smax) }));
+      svg.appendChild(node('text', { x: m.l - 8, y: Y(t * smax) + 4, 'text-anchor': 'end' }, pct(t * smax * 100)));
+    });
+    var step = Math.ceil((x1 - x0) / Math.max(2, Math.floor((W - m.l - m.r) / 70)));
+    for (var d = Math.ceil(x0); d <= x1; d += step) {
+      svg.appendChild(node('text', { x: X(d), y: H - 9, 'text-anchor': 'middle' }, '$' + K.compact(Math.pow(10, d))));
+    }
+
+    // curve
+    var path = '', n = 240, lx, j;
+    for (j = 0; j <= n; j++) {
+      lx = x0 + (x1 - x0) * j / n;
+      path += (j ? 'L' : 'M') + X(lx).toFixed(1) + ' ' + Y(chance(lx)).toFixed(1);
+    }
+    svg.appendChild(node('path', { class: 'area', d: path + 'L' + X(x1) + ' ' + Y(0) + 'L' + X(x0) + ' ' + Y(0) + 'Z' }));
+    svg.appendChild(node('path', { class: 'curve', d: path }));
+    pts.forEach(function (p) {
+      svg.appendChild(node('circle', { class: 'pt', r: 5, cx: X(Math.log(p.x) / Math.LN10), cy: Y(p.p) }));
+    });
+
+    // the offer
+    if (res.proceeds > 0) {
+      var sx = X(Math.log(res.proceeds) / Math.LN10);
+      svg.appendChild(node('line', { class: 'mark', x1: sx, x2: sx, y1: m.t - 4, y2: H - m.b }));
+      var right = sx > W - 150;
+      svg.appendChild(node('text', { class: 'mark-label', x: sx + (right ? -6 : 6), y: m.t - 10, 'text-anchor': right ? 'end' : 'start' },
+        'Sale pays you ' + money(res.proceeds)));
+    }
+
+    // hover layer
+    var cross = node('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
+    var dot = node('circle', { class: 'pt', r: 5, visibility: 'hidden' });
+    svg.appendChild(cross); svg.appendChild(dot);
+    geom = { x0: x0, x1: x1, m: m, W: W, X: X, Y: Y, chance: chance, cross: cross, dot: dot };
+  }
+
+  function hover(e) {
+    if (!geom) return;
+    var svg = $('chart'), r = svg.getBoundingClientRect(), g = geom;
+    var px = Math.max(g.m.l, Math.min(g.W - g.m.r, e.clientX - r.left));
+    var lx = g.x0 + (px - g.m.l) / (g.W - g.m.l - g.m.r) * (g.x1 - g.x0);
+    var p = g.chance(lx), tip = $('tip');
+    g.cross.setAttribute('x1', px); g.cross.setAttribute('x2', px); g.cross.setAttribute('visibility', 'visible');
+    g.dot.setAttribute('cx', px); g.dot.setAttribute('cy', g.Y(p)); g.dot.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.textContent = pct(p * 100) + ' chance of at least ' + money(Math.pow(10, lx));
+    var half = tip.offsetWidth / 2;
+    tip.style.left = Math.max(half, Math.min(g.W - half, px)) + 'px';
+    tip.style.top = Math.max(34, g.Y(p)) + 'px';
+  }
+  function unhover() {
+    if (!geom) return;
+    geom.cross.setAttribute('visibility', 'hidden');
+    geom.dot.setAttribute('visibility', 'hidden');
+    $('tip').hidden = true;
+  }
+  $('chart').addEventListener('pointermove', hover);
+  $('chart').addEventListener('pointerdown', hover);
+  $('chart').addEventListener('pointerleave', unhover);
+  window.addEventListener('resize', function () { drawChart(lastRes); });
+
+  update();
+})();

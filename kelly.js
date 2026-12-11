@@ -7,6 +7,8 @@
  *   Hold:  company value X is 0 for the bottom pZero of scenarios; above that it
  *          follows the quantiles of a distribution fitted to the user's
  *          "p% chance of at least $x" points (probabilities are unconditional).
+ *          An optional maximum price caps X: scenarios the fit puts above the
+ *          cap are worth exactly the cap.
  *          Future dilution shrinks your stake in these outcomes only:
  *          your fortune ends at F + (1 - dilution) * payout(X).
  *   Sell:  with prob (1 - pFail) you bank F + payout(salePrice).
@@ -46,7 +48,7 @@
     }
   };
 
-  var MONEY_KEYS = { fortune: 1, salePrice: 1, prefs: 1, pt1x: 1, pt2x: 1 };
+  var MONEY_KEYS = { fortune: 1, salePrice: 1, prefs: 1, pt1x: 1, pt2x: 1, cap: 1 };
 
   // ---------- normal distribution helpers ----------
 
@@ -170,6 +172,27 @@
     }
   };
 
+  // Cap a fit at a maximum company value: X becomes min(X, cap).
+  function capFit(f, cap) {
+    var lc = Math.log(cap);
+    var c = {
+      params: f.params,
+      describe: f.describe,
+      cap: cap,
+      lnq: function (s) { return Math.min(f.lnq(s), lc); },
+      sf: function (x) { return x > cap ? 0 : f.sf(x); },   // chance of at least x
+      mean: function (smax) { return numericMean(c, smax); }
+    };
+    return c;
+  }
+
+  // The value of the least likely point: the default for a newly enabled cap.
+  function topPoint(st) {
+    var def = DISTS[st.dist];
+    if (def && def.points === 2 && !(st.pt1p < st.pt2p)) return st.pt2x;
+    return st.pt1x;
+  }
+
   // ---------- integration over the top `smax` of scenarios ----------
   // Substituting s = smax * v^4 bunches nodes into the extreme tail, where the
   // integrand has a (mild, integrable) singularity.
@@ -230,6 +253,12 @@
       { p: st.pt2p / 100, x: st.pt2x }
     ]);
     if (f.error) return { error: f.error, field: 'dist' };
+    // A single fixed value has no tail to cap.
+    var cap = st.capOn && !DISTS[st.dist].noProb ? st.cap : null;
+    if (cap !== null) {
+      if (!(cap > 0) || !isFinite(cap)) return { error: 'The maximum price must be greater than zero.', field: 'cap' };
+      f = capFit(f, cap);
+    }
 
     var smax = 1 - p0;
     var proceeds = stake * Math.max(0, S - P);
@@ -252,6 +281,7 @@
       evSell: (1 - q) * proceeds + (q * (1 - k) > 0 ? q * (1 - k) * evHold : 0),
       proceeds: proceeds,
       prefs: P,
+      cap: cap,
       holdStake: holdStake,
       payChance: holdStake > 0 ? Math.min(smax, f.sf(P)) : 0,   // chance holding pays you anything
       decision: eSell >= eHold ? 'sell' : 'hold'
@@ -326,7 +356,7 @@
 
   var api = {
     DISTS: DISTS, MONEY_KEYS: MONEY_KEYS,
-    fit: fit, evaluate: evaluate, solve: solve, expectedLog: expectedLog, compact: compact,
+    fit: fit, topPoint: topPoint, evaluate: evaluate, solve: solve, expectedLog: expectedLog, compact: compact,
     normInv: normInv, normSf: normSf
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

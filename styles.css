@@ -171,6 +171,10 @@ button.slack:hover { color: var(--slack); border-color: var(--slack); }
 .sentence + .sentence { border-top: 1px solid var(--line); }
 .sentence .with-prob { display: inline-flex; align-items: center; gap: 10px; }
 .sentence .ctl.money input { width: 17ch; }
+.row label.check { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.check input { margin: 3px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
+#cap-row { min-height: 36px; }
+#cap-row .ctl.money input { width: 17ch; }
 [hidden] { display: none !important; }
 
 /* ---------- chart ---------- */

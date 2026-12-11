@@ -85,6 +85,30 @@ near('dilution eHold', dl.eHold, 0.8 * Math.log(500e3) + 0.2 * Math.log(500e3 + 
 near('dilution evHold', dl.evHold, 0.2 * 0.225 * 85e6, 1e-12);
 near('full dilution leaves the fortune', K.evaluate(with_({ dilution: 100 })).ceHold, 0, 1e-6);
 
+// 11. A maximum price caps the company's value in the hold outcomes.
+//     Exponential closed form: E[min(X, c)] = (1 - exp(-rate * c)) / rate.
+var cx = K.evaluate(with_({ dist: 'exponential', pt1p: 5, pt1x: 50e6, pZero: 0, stake: 100, capOn: 1, cap: 80e6 }));
+near('cap exponential evHold', cx.evHold, (1 - Math.exp(-rate * 80e6)) / rate, 1e-5);
+near('cap sf above', cx.fit.sf(80e6 + 1), 0, 0);
+near('cap sf at', cx.fit.sf(80e6), Math.exp(-rate * 80e6), 1e-12);
+//     Pareto capped at its top point: everything from 1% up is worth exactly $1B.
+var cp = K.evaluate(with_({ capOn: 1, cap: 1e9 }));
+near('cap makes the pareto mean finite', isFinite(cp.evHold) ? 1 : 0, 1, 0);
+near('cap lowers eHold', cp.eHold < K.evaluate(base).eHold ? 1 : 0, 1, 0);
+near('cap quantile', Math.exp(cp.fit.lnq(0.001)), 1e9, 1e-12);
+//     Off, far above the tail, or on a fixed value, it changes nothing.
+near('cap off', K.evaluate(with_({ capOn: 0, cap: 1 })).eHold, K.evaluate(base).eHold, 0);
+near('cap ignored for fixed', K.evaluate(with_({ dist: 'fixed', capOn: 1, cap: 1 })).eHold, K.evaluate(with_({ dist: 'fixed' })).eHold, 0);
+//     Below the preferences, holding pays nothing.
+near('cap below prefs', K.evaluate(with_({ capOn: 1, cap: 10e6, prefs: 15e6 })).eHold, Math.log(500e3), 1e-7);
+near('cap below prefs evHold', K.evaluate(with_({ capOn: 1, cap: 10e6, prefs: 15e6 })).evHold, 0, 0);
+//     Default for a new cap is the least likely point's value.
+near('topPoint', K.topPoint(base), 1e9, 0);
+near('topPoint swapped', K.topPoint(with_({ pt1p: 1, pt1x: 1e9, pt2p: 2, pt2x: 100e6 })), 1e9, 0);
+near('topPoint one point', K.topPoint(with_({ dist: 'exponential' })), 100e6, 0);
+var sc = K.solve(with_({ capOn: 1, cap: 1e9 }), 'cap');
+if (!sc.error) near('solve cap = ' + sc.value.toPrecision(6), K.evaluate(with_({ capOn: 1, cap: sc.value })).diff, 0, 1e-9);
+
 var rr = K.evaluate(base);
 console.log('\nbase case:', rr.decision, 'ceHold=$' + K.compact(rr.ceHold), 'ceSell=$' + K.compact(rr.ceSell), 'evHold=' + rr.evHold, 'evSell=' + rr.evSell);
 console.log(fails ? fails + ' FAILED' : 'all passed');

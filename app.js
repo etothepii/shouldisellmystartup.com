@@ -7,7 +7,8 @@
     fortune: 500e3, prefs: 0, stake: 30,
     salePrice: 20e6, pFail: 15, pKill: 20,
     dilution: 0, pZero: 90, dist: 'pareto',
-    pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9
+    pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9,
+    capOn: 0, cap: 1e9
   };
   var LABELS = {
     fortune: 'your outside fortune',
@@ -21,7 +22,8 @@
     pt1p: 'the first point’s probability',
     pt1x: 'the first point’s value',
     pt2p: 'the second point’s probability',
-    pt2x: 'the second point’s value'
+    pt2x: 'the second point’s value',
+    cap: 'the maximum price'
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -142,6 +144,13 @@
     K.DISTS[d].button = b;
   });
 
+  // Maximum price: ticking the box starts it at the least likely point's value.
+  $('capOn').addEventListener('change', function () {
+    state.capOn = this.checked ? 1 : 0;
+    if (this.checked) state.cap = K.topPoint(state);
+    edited();
+  });
+
   // "How this works" tooltip: hover or focus shows it; click pins it for touch.
   var info = $('info'), infoBtn = info.querySelector('button');
   function setInfo(open) {
@@ -195,6 +204,9 @@
     $('row2').hidden = def.points < 2;
     $('row1').querySelector('.with-prob').hidden = !!def.noProb;
     $('row1').querySelector('.no-prob').hidden = !def.noProb;
+    $('cap-row').hidden = !!def.noProb;
+    $('capOn').checked = !!state.capOn;
+    controls.cap.el.hidden = !state.capOn;
     $('fit-note').textContent = res.error ? '' :
       (res.fit.describe ? 'Fitted ' + def.label + ': ' + res.fit.describe + '. ' : '') +
       'Values are for the whole company.';
@@ -275,6 +287,10 @@
     var smaxPct = 100 - state.pZero, def = K.DISTS[state.dist];
     if (!def.noProb && (state.pt1p > smaxPct + 1e-9 || (def.points > 1 && state.pt2p > smaxPct + 1e-9))) {
       notes.push('A point with a probability above ' + pct(smaxPct) + ' sits inside the scenarios set to zero. It still shapes the fit but never pays out.');
+    }
+    if (res.cap !== null) {
+      var capped = Math.min(res.smax, res.fit.sf(res.cap)) * 100;
+      if (capped > 0) notes.push('The maximum price holds the company at ' + money(res.cap) + ' in the ' + pct(capped) + ' of scenarios the fitted shape would put above it.');
     }
     $('notes').innerHTML = notes.map(function (n) { return '<li>' + n + '</li>'; }).join('');
   }

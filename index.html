@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shouldisellmystartup.com</title>
+<meta name="description" content="A Kelly-criterion answer to whether you should take the offer for your startup.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">shouldi<b>sell</b>mystartup<span>.com</span></a>
+  <button type="button" id="reset" class="ghost">Reset to example</button>
+</header>
+
+<main>
+  <section class="verdict" id="verdict" aria-live="polite">
+    <p class="eyebrow" id="v-eyebrow">Kelly says</p>
+    <h1 id="v-head">&nbsp;</h1>
+    <p class="lede" id="v-sub"></p>
+    <div class="scores" id="scores"></div>
+    <ul class="notes" id="notes"></ul>
+  </section>
+
+  <div class="grid">
+    <div class="col">
+      <p class="hint">Press <span class="slack demo">solve</span> beside any number to make it the slack variable. It is then goal-seeked to the point where Kelly is indifferent between selling and holding.</p>
+
+      <section class="card">
+        <h2>You</h2>
+        <div class="row">
+          <label>Fortune outside the startup<small>Everything you would still have if the company went to zero.</small></label>
+          <span data-ctl="fortune"></span>
+        </div>
+        <div class="row">
+          <label>Your share of the proceeds<small>Applied to the sale price and to every hold outcome.</small></label>
+          <span data-ctl="stake"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>The offer</h2>
+        <div class="row">
+          <label>Sale price for the company</label>
+          <span data-ctl="salePrice"></span>
+        </div>
+        <div class="row">
+          <label>Chance the deal fails to close</label>
+          <span data-ctl="pFail"></span>
+        </div>
+        <div class="row">
+          <label>Damage if it falls through<small>How much a dead deal knocks off every hold outcome. At 0% you are simply back where you started.</small></label>
+          <span data-ctl="haircut"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>If you hold</h2>
+        <div class="row">
+          <label>Chance the company ends up worth nothing</label>
+          <span data-ctl="pZero"></span>
+        </div>
+        <div class="row stack">
+          <label for="dist">Shape of the other outcomes</label>
+          <div class="seg" id="dist" role="radiogroup" aria-label="Distribution"></div>
+          <small id="dist-blurb"></small>
+        </div>
+        <div class="points">
+          <p class="sentence" id="row1">
+            <span class="with-prob"><span data-ctl="pt1p"></span> chance of at least</span>
+            <span class="no-prob">Otherwise it is worth exactly</span>
+            <span data-ctl="pt1x"></span>
+          </p>
+          <p class="sentence" id="row2">
+            <span data-ctl="pt2p"></span> chance of at least
+            <span data-ctl="pt2x"></span>
+          </p>
+          <small id="fit-note"></small>
+        </div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="card">
+        <h2>Your payout if you hold</h2>
+        <p class="sub" id="chart-sub"></p>
+        <div class="chart-wrap" id="chart-wrap">
+          <svg id="chart" role="img" aria-label="Chance of receiving at least each payout if you hold"></svg>
+          <div class="tip" id="tip" hidden></div>
+        </div>
+      </section>
+
+      <section class="card how">
+        <h2>How this works</h2>
+        <p>The distribution is fitted to your points using their stated probabilities, then the worst scenarios, as many as your chance of zero, are set to nothing.</p>
+        <p>Each choice is scored by the expected <em>logarithm</em> of your fortune afterwards. That is the Kelly criterion: it maximises long-run growth and punishes outcomes that leave you with little.</p>
+        <p>The "worth to you" figure is the certain payout that scores the same as the gamble. Everything is saved in this browser only.</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer>Not financial advice. A model is only as good as the probabilities you feed it.</footer>
+
+<script src="kelly.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

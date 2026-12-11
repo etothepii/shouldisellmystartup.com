@@ -41,7 +41,7 @@ body {
   font: 15px/1.5 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
-main, .top, footer { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+main, .top, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
 
 .top { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; padding-bottom: 6px; }
 .brand { font: 600 19px var(--serif); color: var(--ink); text-decoration: none; letter-spacing: -.01em; }
@@ -83,7 +83,7 @@ main, .top, footer { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 .lede { margin: 0; max-width: 60ch; font: 19px/1.45 var(--serif); text-wrap: pretty; }
 .lede strong { font-weight: 600; white-space: nowrap; }
 
-.scores { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; max-width: 720px; }
+.scores { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; }
 .score {
   background: var(--card); border: 1px solid var(--line); border-radius: 14px;
   padding: 14px 16px; box-shadow: var(--shadow);
@@ -102,13 +102,13 @@ main, .top, footer { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 .score dt { color: var(--muted); }
 .score dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
-.notes { list-style: none; margin: 16px 0 0; padding: 0; max-width: 720px; }
+.notes { list-style: none; margin: 16px 0 24px; padding: 0; }
 .notes li { font-size: 13.5px; color: var(--muted); padding-left: 16px; position: relative; margin-top: 5px; }
 .notes li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
 
 /* ---------- layout ---------- */
-.grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } .scores { grid-template-columns: 1fr; } }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 600px) { .scores { grid-template-columns: 1fr; } }
 .col { display: grid; gap: 16px; min-width: 0; }
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: 16px;

@@ -4,7 +4,7 @@
   var K = window.Kelly;
   var LS_KEY = 'shouldisellmystartup:v1';
   var DEFAULTS = {
-    fortune: 500e3, prefs: 0, stake: 30,
+    fortune: 500e3, prefs: [], stake: 30,
     salePrice: 20e6, pFail: 15, pKill: 20,
     dilution: 0, pZero: 90, dist: 'pareto',
     pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9,
@@ -41,17 +41,42 @@
     try { saved = JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch (e) { saved = {}; }
     for (k in DEFAULTS) {
       s[k] = DEFAULTS[k];
-      if (k === 'dist') { if (K.DISTS[saved.dist]) s.dist = saved.dist; }
+      if (k === 'prefs') s.prefs = cleanPrefs(saved.prefs);
+      else if (k === 'dist') { if (K.DISTS[saved.dist]) s.dist = saved.dist; }
       else if (typeof saved[k] === 'number' && isFinite(saved[k])) s[k] = saved[k];
     }
     applyLink(s);
     return s;
   }
 
+  // Preferences: a list of { a: amount, m: 'pct' | 'val', v: share in % or valuation }.
+  // A bare number is the old single amount with no share attached.
+  function cleanPrefs(x) {
+    if (typeof x === 'number') return x > 0 && isFinite(x) ? [{ a: x, m: 'pct', v: 0 }] : [];
+    if (!Array.isArray(x)) return [];
+    var ok = function (n) { return typeof n === 'number' && isFinite(n) && n >= 0; };
+    return x.filter(function (p) { return p && ok(p.a) && ok(p.v); }).slice(0, 50).map(function (p) {
+      return { a: p.a, m: p.m === 'val' ? 'val' : 'pct', v: p.v };
+    });
+  }
+  // In a link: 2000000p16_1000000v20000000 (p = share in %, v = valuation).
+  function prefsToText(list) {
+    return list.map(function (p) { return p.a + (p.m === 'val' ? 'v' : 'p') + p.v; }).join('_');
+  }
+  function prefsFromText(t) {
+    if (!t) return [];
+    return cleanPrefs(t.split('_').map(function (part) {
+      var m = /^(\d*\.?\d+)(?:([pv])(\d*\.?\d+))?$/.exec(part);
+      return m ? { a: parseFloat(m[1]), m: m[2] === 'v' ? 'val' : 'pct', v: m[3] ? parseFloat(m[3]) : 0 } : null;
+    }));
+  }
+
   // ---------- shareable links ----------
   // A link carries every input as a query parameter named after its state key.
   function makeLink() {
-    var q = Object.keys(DEFAULTS).map(function (k) { return k + '=' + encodeURIComponent(state[k]); });
+    var q = Object.keys(DEFAULTS).map(function (k) {
+      return k + '=' + encodeURIComponent(k === 'prefs' ? prefsToText(state.prefs) : state[k]);
+    });
     return location.href.split(/[?#]/)[0] + '?' + q.join('&');
   }
   // Values in the URL win over saved ones. The query is then dropped from the
@@ -62,6 +87,7 @@
     for (k in DEFAULTS) {
       if (!params.has(k)) continue;
       if (k === 'dist') { if (K.DISTS[params.get(k)]) { s.dist = params.get(k); found = true; } continue; }
+      if (k === 'prefs') { s.prefs = prefsFromText(params.get(k)); found = true; continue; }
       v = parseFloat(params.get(k));
       if (isFinite(v) && v >= 0) { s[k] = v; found = true; }
     }
@@ -97,12 +123,13 @@
   function pct(n) { return pctInput(n) + '%'; }
   function fmt(key, v) { return K.MONEY_KEYS[key] ? '$' + moneyInput(v) : pct(v); }
 
-  function parse(key, str) {
+  function parse(key, str) { return parseNum(str, !!K.MONEY_KEYS[key]); }
+  function parseNum(str, isMoney) {
     var t = String(str).replace(/[$,%\s]/g, '').toLowerCase();
     var m = /^(\d*\.?\d+)(k|m|mm|b|bn|t)?$/.exec(t);
     if (!m) return NaN;
     var mult = { k: 1e3, m: 1e6, mm: 1e6, b: 1e9, bn: 1e9, t: 1e12 }[m[2]] || 1;
-    if (m[2] && !K.MONEY_KEYS[key]) return NaN;
+    if (m[2] && !isMoney) return NaN;
     return parseFloat(m[1]) * mult;
   }
 
@@ -133,6 +160,56 @@
       update();
     });
   });
+
+  // ---------- preferences list ----------
+  // Rebuilt only when rows are added, removed or switched, so typing keeps focus.
+  function renderPrefs(focusLast) {
+    var list = $('prefs-list');
+    list.innerHTML = '';
+    state.prefs.forEach(function (p, i) {
+      var isVal = p.m === 'val', n = i + 1, row = document.createElement('p');
+      row.className = 'sentence';
+      row.innerHTML =
+        '<span class="with-prob"><span class="ctl money"><span class="affix">$</span>' +
+        '<input type="text" inputmode="decimal" autocomplete="off" aria-label="preference ' + n + ' amount"></span>' +
+        '<span>' + (isVal ? 'preference, invested at a valuation of' : 'preference, for a share of') + '</span></span>' +
+        '<span class="pref-end">' +
+        (isVal
+          ? '<span class="ctl money"><span class="affix">$</span><input type="text" inputmode="decimal" autocomplete="off" aria-label="preference ' + n + ' valuation"></span>'
+          : '<span class="ctl pct"><input type="text" inputmode="decimal" autocomplete="off" aria-label="preference ' + n + ' share"><span class="affix">%</span></span>') +
+        '<button type="button" class="slack" title="' + (isVal ? 'Enter the investor’s share as a percentage instead' : 'Enter the valuation the investor came in at instead') + '">' +
+        (isVal ? 'use %' : 'use valuation') + '</button>' +
+        '<button type="button" class="slack" aria-label="Remove preference ' + n + '" title="Remove this preference">✕</button></span>';
+      var inputs = row.querySelectorAll('input'), btns = row.querySelectorAll('button');
+      wirePref(inputs[0], p, 'a', true);
+      wirePref(inputs[1], p, 'v', isVal);
+      btns[0].addEventListener('click', function () {
+        // Keep the same share when switching between the two ways of stating it.
+        if (isVal) { p.v = p.v > 0 ? +(p.a / p.v * 100).toFixed(4) : 0; p.m = 'pct'; }
+        else { p.v = p.v > 0 ? Math.round(p.a / (p.v / 100)) : state.salePrice; p.m = 'val'; }
+        renderPrefs(); edited();
+      });
+      btns[1].addEventListener('click', function () { state.prefs.splice(i, 1); renderPrefs(); edited(); });
+      list.appendChild(row);
+      if (focusLast && i === state.prefs.length - 1) { inputs[0].focus(); inputs[0].select(); }
+    });
+  }
+  function wirePref(input, p, prop, isMoney) {
+    var show = function () { input.value = isMoney ? moneyInput(p[prop]) : pctInput(p[prop]); };
+    show();
+    input.addEventListener('input', function () {
+      var v = parseNum(input.value, isMoney);
+      input.parentNode.classList.toggle('bad', !isFinite(v));
+      if (isFinite(v)) { p[prop] = v; edited(); }
+    });
+    input.addEventListener('blur', function () { input.parentNode.classList.remove('bad'); show(); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') input.blur(); });
+  }
+  $('pref-add').addEventListener('click', function () {
+    state.prefs.push({ a: 0, m: 'pct', v: 0 });
+    renderPrefs(true); edited();
+  });
+  renderPrefs();
 
   Object.keys(K.DISTS).forEach(function (d) {
     var b = document.createElement('button');
@@ -178,6 +255,8 @@
 
   $('reset').addEventListener('click', function () {
     var k; for (k in DEFAULTS) state[k] = DEFAULTS[k];
+    state.prefs = [];
+    renderPrefs();
     edited();
   });
 
@@ -189,6 +268,23 @@
         c.input.value = K.MONEY_KEYS[key] ? moneyInput(state[key]) : pctInput(state[key]);
       }
       c.el.classList.toggle('is-slack', isSlack);
+    });
+  }
+
+  // Flag the input an error comes from, and repeat the message beside it.
+  function paintError(res) {
+    Object.keys(controls).forEach(function (key) {
+      var c = controls[key], row = c.el.closest('.row'), on = !!res.error && res.field === key;
+      c.el.classList.toggle('invalid', on);
+      if (!row) return;
+      var msg = row.querySelector('.err');
+      if (on && !msg) {
+        msg = document.createElement('small');
+        msg.className = 'err';
+        msg.setAttribute('role', 'alert');
+        row.querySelector('label').appendChild(msg);
+      }
+      if (msg) { msg.hidden = !on; if (on) msg.textContent = res.error; }
     });
   }
 
@@ -212,6 +308,10 @@
       'Values are for the whole company.';
 
     paintInputs();
+    paintError(res);
+    var prefsErr = !!res.error && res.field === 'prefs';
+    $('prefs-err').hidden = !prefsErr;
+    $('prefs-err').textContent = prefsErr ? res.error : '';
     paintVerdict(res);
     lastRes = res;
     drawChart(res);
@@ -278,8 +378,16 @@
     }
     if (res.prefs > 0 && res.proceeds === 0) {
       notes.push('The preferences swallow the whole sale price, so selling pays you nothing.');
-    } else if (res.prefs > 0) {
-      notes.push('After ' + money(res.prefs) + ' of preferences, the sale leaves ' + money(state.salePrice - res.prefs) + ', of which ' + money(res.proceeds) + ' is yours.');
+    } else if (res.waterfall.count > 0) {
+      var conv = res.sale.n, taken = res.sale.P, takers = res.waterfall.count - conv;
+      var investors = function (c) { return c === 1 ? '1 investor' : c + ' investors'; };
+      if (!(taken > 0)) {
+        notes.push('At the sale price every investor does better converting to shares than taking a preference, so you get your full ' + pct(state.stake) + ': ' + money(res.proceeds) + '.');
+      } else {
+        notes.push('At the sale price ' + money(taken) + ' of preferences is taken first' +
+          (conv ? ' by ' + investors(takers) + ', while ' + investors(conv) + ' converts to shares instead' : '') +
+          '. You get ' + pct(res.proceeds / state.salePrice * 100) + ' of the price: ' + money(res.proceeds) + '.');
+      }
     }
     if (state.pKill === 0 && state.pFail > 0 && state.pFail < 100) {
       notes.push('With no chance of a failed deal killing the company, the chance of it failing cannot change the answer: a dead deal just puts you back to holding.');
@@ -297,6 +405,11 @@
 
   // ---------- chart: chance of at least each payout ----------
   var lastRes = null, geom = null;
+  // 'payout' plots what you receive; 'value' plots what the whole company is worth.
+  var chartMode = 'payout';
+  Array.prototype.forEach.call($('chart-mode').querySelectorAll('button'), function (b) {
+    b.addEventListener('click', function () { chartMode = b.getAttribute('data-mode'); drawChart(lastRes); });
+  });
   var NS = 'http://www.w3.org/2000/svg';
   function node(tag, attrs, text) {
     var n = document.createElementNS(NS, tag), k;
@@ -310,37 +423,50 @@
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     $('tip').hidden = true;
     geom = null;
+    var val = chartMode === 'value';
+    Array.prototype.forEach.call($('chart-mode').querySelectorAll('button'), function (b) {
+      b.setAttribute('aria-checked', String(b.getAttribute('data-mode') === chartMode));
+    });
+    $('chart-title').textContent = val ? 'Company valuation if you hold' : 'Your payout if you hold';
+    svg.setAttribute('aria-label', val ? 'Chance of the company being worth at least each valuation if you hold' : 'Chance of receiving at least each payout if you hold');
     if (!res || res.error) { $('chart-sub').textContent = ''; return; }
-    if (!(res.holdStake > 0)) { $('chart-sub').textContent = 'With your stake fully diluted, holding pays you nothing in every scenario.'; return; }
+    if (!val && !(res.holdStake > 0)) { $('chart-sub').textContent = 'With your stake fully diluted, holding pays you nothing in every scenario.'; return; }
 
     var stake = res.holdStake, f = res.fit, smax = res.smax, def = K.DISTS[state.dist];
-    var P = res.prefs, nothing = (1 - res.payChance) * 100;
-    $('chart-sub').textContent = (nothing > 0 ? 'In ' + pct(nothing) + ' of scenarios you get nothing. ' : '') +
-      'The curve shows the chance of walking away with at least each amount.';
+    var w = res.waterfall, nothing = (1 - res.payChance) * 100;
+    $('chart-sub').textContent = val
+      ? (smax < 1 ? 'In ' + pct((1 - smax) * 100) + ' of scenarios the company is worth nothing. ' : '') +
+        'The curve shows the chance of the whole company being worth at least each amount.'
+      : (nothing > 0 ? 'In ' + pct(nothing) + ' of scenarios you get nothing. ' : '') +
+        'The curve shows the chance of walking away with at least each amount.';
+    // Company value to the plotted amount, and back.
+    var toX = function (V) { return val ? V : stake * w.unit(V); };
+    var fromX = function (x) { return val ? x : w.inv(x / stake); };
+    var mark = val ? state.salePrice : res.proceeds;
 
     var W = svg.clientWidth || 600, H = 300, m = { l: 46, r: 16, t: 26, b: 30 };
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
 
     // x range (log10 of your payout)
-    var top = stake * (Math.exp(f.lnq(smax / 300)) - P);
-    if (!(top > 0)) top = Math.max(res.proceeds, 1);
+    var top = toX(Math.exp(f.lnq(smax / 300)));
+    if (!(top > 0)) top = Math.max(mark, 1);
     var pay = function (s) {
-      var v = stake * (Math.exp(f.lnq(s)) - P);
+      var v = toX(Math.exp(f.lnq(s)));
       // Scenarios wiped out by preferences have no place on a log axis, so start the axis six decades below the top.
       return Math.log(v > 0 ? Math.max(v, top / 1e10) : top / 1e6) / Math.LN10;
     };
     var xs = [pay(Math.min(smax, 0.98)), Math.log(top) / Math.LN10];
-    if (res.proceeds > 0) xs.push(Math.log(res.proceeds) / Math.LN10);
+    if (mark > 0) xs.push(Math.log(mark) / Math.LN10);
     var pts = [];
     for (var i = 1; i <= def.points; i++) {
-      var px = (state['pt' + i + 'x'] - P) * stake, pp = def.noProb ? smax : state['pt' + i + 'p'] / 100;
+      var px = toX(state['pt' + i + 'x']), pp = def.noProb ? smax : state['pt' + i + 'p'] / 100;
       if (px > 0 && pp <= smax + 1e-12) { pts.push({ x: px, p: pp }); xs.push(Math.log(px) / Math.LN10); }
     }
     var x0 = Math.min.apply(null, xs) - 0.4, x1 = Math.max.apply(null, xs) + 0.4;
     x0 = Math.max(x0, x1 - 14);
     var X = function (lx) { return m.l + (lx - x0) / (x1 - x0) * (W - m.l - m.r); };
     var Y = function (p) { return H - m.b - p / smax * (H - m.t - m.b); };
-    var chance = function (lx) { return Math.min(smax, f.sf(Math.pow(10, lx) / stake + P)); };
+    var chance = function (lx) { return Math.min(smax, f.sf(fromX(Math.pow(10, lx)))); };
 
     // grid + axes
     [0, 0.5, 1].forEach(function (t) {
@@ -365,19 +491,19 @@
     });
 
     // the offer
-    if (res.proceeds > 0) {
-      var sx = X(Math.log(res.proceeds) / Math.LN10);
+    if (mark > 0) {
+      var sx = X(Math.log(mark) / Math.LN10);
       svg.appendChild(node('line', { class: 'mark', x1: sx, x2: sx, y1: m.t - 4, y2: H - m.b }));
       var right = sx > W - 150;
       svg.appendChild(node('text', { class: 'mark-label', x: sx + (right ? -6 : 6), y: m.t - 10, 'text-anchor': right ? 'end' : 'start' },
-        'Sale pays you ' + money(res.proceeds)));
+        (val ? 'Sale price ' : 'Sale pays you ') + money(mark)));
     }
 
     // hover layer
     var cross = node('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
     var dot = node('circle', { class: 'pt', r: 5, visibility: 'hidden' });
     svg.appendChild(cross); svg.appendChild(dot);
-    geom = { x0: x0, x1: x1, m: m, W: W, X: X, Y: Y, chance: chance, cross: cross, dot: dot };
+    geom = { val: val, x0: x0, x1: x1, m: m, W: W, X: X, Y: Y, chance: chance, cross: cross, dot: dot };
   }
 
   function hover(e) {
@@ -389,7 +515,7 @@
     g.cross.setAttribute('x1', px); g.cross.setAttribute('x2', px); g.cross.setAttribute('visibility', 'visible');
     g.dot.setAttribute('cx', px); g.dot.setAttribute('cy', g.Y(p)); g.dot.setAttribute('visibility', 'visible');
     tip.hidden = false;
-    tip.textContent = pct(p * 100) + ' chance of at least ' + money(Math.pow(10, lx));
+    tip.textContent = pct(p * 100) + (g.val ? ' chance the company is worth at least ' : ' chance of at least ') + money(Math.pow(10, lx));
     var half = tip.offsetWidth / 2;
     tip.style.left = Math.max(half, Math.min(g.W - half, px)) + 'px';
     tip.style.top = Math.max(34, g.Y(p)) + 'px';

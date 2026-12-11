@@ -109,6 +109,40 @@ near('topPoint one point', K.topPoint(with_({ dist: 'exponential' })), 100e6, 0)
 var sc = K.solve(with_({ capOn: 1, cap: 1e9 }), 'cap');
 if (!sc.error) near('solve cap = ' + sc.value.toPrecision(6), K.evaluate(with_({ capOn: 1, cap: sc.value })).diff, 0, 1e-9);
 
+// 12. A list of preferences, each with the investor's share: they take the
+//     bigger of the preference or converting. $2M for 16% and $1M for 5%.
+var inv = [{ a: 2e6, m: 'pct', v: 16 }, { a: 1e6, m: 'pct', v: 5 }];
+var wf = K.waterfall(inv);
+near('waterfall total', wf.total, 3e6, 0);
+near('waterfall below prefs', wf.unit(2.5e6), 0, 0);
+near('waterfall nobody converts at 12M', wf.unit(12e6), 9e6 / 0.79, 1e-12);
+//     First conversion when 100% is worth 2M/16% = 12.5M, i.e. V = 3M + 0.79 * 12.5M.
+near('waterfall first breakpoint', wf.segs[1].from, 3e6 + 0.79 * 12.5e6, 1e-12);
+near('waterfall continuous at breakpoint', wf.unit(wf.segs[1].from + 1e-3), 12.5e6, 1e-9);
+near('waterfall one converts at 15M', wf.unit(15e6), 14e6 / 0.95, 1e-12);
+near('waterfall second breakpoint', wf.segs[2].from, 20e6, 1e-12);
+near('waterfall all convert at 50M', wf.unit(50e6), 50e6, 1e-12);
+[1e6, 5e6, 13e6, 19e6, 80e6].forEach(function (u) { near('waterfall inverse at ' + u, wf.unit(wf.inv(u)), u, 1e-12); });
+//     Nobody is better off switching: converters get at least their preference, takers at most.
+[4e6, 12e6, 14e6, 19e6, 25e6].forEach(function (V) {
+  var u = wf.unit(V), n = wf.at(V).n;
+  near('waterfall stable at ' + V, (n >= 1 ? 0.16 * u >= 2e6 : 0.16 * u <= 2e6) && (n >= 2 ? 0.05 * u >= 1e6 : 0.05 * u <= 1e6) ? 1 : 0, 1, 0);
+});
+//     A valuation gives the same share: $2M at a $12.5M valuation is 16%.
+near('waterfall valuation mode', K.waterfall([{ a: 2e6, m: 'val', v: 12.5e6 }, { a: 1e6, m: 'val', v: 20e6 }]).unit(15e6), 14e6 / 0.95, 1e-12);
+//     A plain amount behaves exactly as a single off-the-top preference.
+near('waterfall plain amount', K.evaluate(with_({ prefs: [{ a: 15e6, m: 'pct', v: 0 }] })).eHold, K.evaluate(with_({ prefs: 15e6 })).eHold, 0);
+var pv = K.evaluate(with_({ dist: 'fixed', pt1x: 12e6, pZero: 80, pKill: 0, pFail: 0, stake: 38, salePrice: 15e6, prefs: inv }));
+near('investors proceeds', pv.proceeds, 0.38 * 14e6 / 0.95, 1e-12);
+near('investors evHold', pv.evHold, 0.2 * 0.38 * 9e6 / 0.79, 1e-12);
+near('investors eHold', pv.eHold, 0.8 * Math.log(500e3) + 0.2 * Math.log(500e3 + 0.38 * 9e6 / 0.79), 1e-7);
+//     Expected value across segments: exponential, numeric check.
+var px2 = K.evaluate(with_({ dist: 'exponential', pt1p: 5, pt1x: 50e6, pZero: 0, stake: 38, prefs: inv }));
+var num = 0, steps = 400000, hi = 2e9, dv = hi / steps;
+for (var ii = 0; ii < steps; ii++) { var vv = (ii + 0.5) * dv; num += wf.unit(vv) * rate * Math.exp(-rate * vv) * dv; }
+near('investors exponential evHold', px2.evHold, 0.38 * num, 1e-6);
+near('shares over 100% rejected', K.evaluate(with_({ stake: 90, prefs: inv })).field === 'prefs' ? 1 : 0, 1, 0);
+
 var rr = K.evaluate(base);
 console.log('\nbase case:', rr.decision, 'ceHold=$' + K.compact(rr.ceHold), 'ceSell=$' + K.compact(rr.ceSell), 'evHold=' + rr.evHold, 'evSell=' + rr.evSell);
 console.log(fails ? fails + ' FAILED' : 'all passed');

@@ -148,7 +148,8 @@ small, .row label small { display: block; color: var(--muted); font-size: 12.5px
 }
 .ctl.money input { width: 12ch; }
 .ctl.pct input { width: 5.5ch; }
-.ctl.bad { border-color: var(--hold); }
+.ctl.bad, .ctl.invalid { border-color: var(--hold); }
+.row label small.err, .check small.err { color: var(--hold); font-weight: 500; }
 .slack {
   font: 600 10.5px var(--sans); letter-spacing: .05em; text-transform: uppercase;
   color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 7px;
@@ -174,6 +175,15 @@ button.slack:hover { color: var(--slack); border-color: var(--slack); }
 .row label.check { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
 .check input { margin: 3px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
 #cap-row { min-height: 36px; }
+#prefs-list:not(:empty) { margin-top: 6px; border-top: 1px solid var(--line); }
+#prefs-list .sentence { border-bottom: 1px solid var(--line); }
+#prefs-list .sentence + .sentence { border-top: 0; }
+.pref-end { display: inline-flex; align-items: center; gap: 2px; }
+.sentence .pref-end .ctl.money input { width: 13ch; }
+#prefs-list .with-prob .ctl.money input { width: 12ch; }
+.pref-end > .slack { padding: 6px 7px; }
+#pref-add { margin-top: 10px; }
+#prefs-err { color: var(--hold); font-weight: 500; margin-top: 8px; }
 #cap-row .ctl.money input { width: 17ch; }
 [hidden] { display: none !important; }
 

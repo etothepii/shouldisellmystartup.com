@@ -52,15 +52,17 @@
       <section class="card">
         <h2>You and the cap table</h2>
         <div class="row">
-          <label>Fortune outside the startup<small>Everything you would still have if the company went to zero.</small></label>
+          <label>Fortune outside the startup<small>Everything you would still have if the company went to zero. For true Kelly, this should include your other future cashflows, discounted to today.</small></label>
           <span data-ctl="fortune"></span>
         </div>
-        <div class="row">
-          <label>Preferences ahead of you<small>Liquidation preferences paid out of any exit, the sale or a later one, before your share is applied.</small></label>
-          <span data-ctl="prefs"></span>
+        <div class="row stack" id="prefs-row">
+          <label>Preferences ahead of you<small>Liquidation preferences in any exit, the sale or a later one. Each investor takes whichever is bigger: their preference, or their share of the exit as if converted to ordinary shares. Give the share as a percentage or as the post-money valuation they invested at. Leave it at 0% for an amount that simply comes off the top.</small></label>
+          <div id="prefs-list"></div>
+          <button type="button" id="pref-add" class="ghost">Add a preference</button>
+          <small class="err" id="prefs-err" role="alert" hidden></small>
         </div>
         <div class="row">
-          <label>Your share of what is left<small>Applied to the sale price and to every hold outcome, after preferences.</small></label>
+          <label>Your share of the company<small>Your fully diluted ownership. In each exit, what is left after the preferences taken is split among everyone who did not take one.</small></label>
           <span data-ctl="stake"></span>
         </div>
       </section>
@@ -118,7 +120,11 @@
       </section>
 
       <section class="card">
-        <h2>Your payout if you hold</h2>
+        <h2 id="chart-title">Your payout if you hold</h2>
+        <div class="seg" id="chart-mode" role="radiogroup" aria-label="What the chart shows">
+          <button type="button" role="radio" data-mode="payout">Your payout</button>
+          <button type="button" role="radio" data-mode="value">Company valuation</button>
+        </div>
         <p class="sub" id="chart-sub"></p>
         <div class="chart-wrap" id="chart-wrap">
           <svg id="chart" role="img" aria-label="Chance of receiving at least each payout if you hold"></svg>

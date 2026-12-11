@@ -1,9 +1,13 @@
 /* Kelly engine for shouldisellmystartup.com
  *
  * Model
- *   Preferences (liquidation preferences ahead of you) come off the company's
- *   value in any exit before your share is applied:
- *          payout(V) = stake * max(0, V - prefs)
+ *   Each investor holds a liquidation preference and a share of the company.
+ *   In any exit they take whichever is bigger: the preference, or their share
+ *   as if converted to ordinary shares (non-participating preferred). What is
+ *   left after the preferences taken is split among everyone else by share:
+ *          payout(V) = stake * unit(V)
+ *          unit(V)   = max(0, V - prefs taken) / (1 - shares of those who took one)
+ *   A preference with no share is simply an amount off the top.
  *   Hold:  company value X is 0 for the bottom pZero of scenarios; above that it
  *          follows the quantiles of a distribution fitted to the user's
  *          "p% chance of at least $x" points (probabilities are unconditional).
@@ -172,6 +176,58 @@
     }
   };
 
+  // ---------- preferences ----------
+  // `prefs` is a plain amount, or a list of { a: amount, m: 'pct' | 'val', v }
+  // where v is the investor's share in percent, or the valuation they invested
+  // at (their share is then a / v).
+  // unit(V) is piecewise linear: investors convert one by one as V rises, in
+  // order of the value per 100% (a / share) at which converting beats the preference.
+  function waterfall(prefs) {
+    var raw = typeof prefs === 'number' ? [{ a: prefs }] : (prefs || []);
+    var list = [], i, r, o, P = 0, S = 1;
+    for (i = 0; i < raw.length; i++) {
+      r = raw[i];
+      if (!(r.a >= 0) || !isFinite(r.a)) return { error: 'Preferences cannot be negative.' };
+      if (r.m === 'val') {
+        if (!(r.v > 0) || !isFinite(r.v)) return { error: 'Each valuation must be greater than zero.' };
+        o = r.a / r.v;
+        if (o > 1) return { error: 'A preference cannot be bigger than the valuation it was invested at.' };
+      } else {
+        o = (r.v || 0) / 100;
+        if (!(o >= 0 && o <= 1)) return { error: 'Each investor’s share must be between 0% and 100%.' };
+      }
+      list.push({ A: r.a, o: o, t: o > 0 ? r.a / o : Infinity });
+      P += r.a; S -= o;
+    }
+    if (!(S > 1e-12)) return { error: 'The investors’ shares add up to 100% or more, leaving nothing for you.' };
+    list.sort(function (x, y) { return x.t - y.t; });
+    var total = P, shares = 1 - S;
+    // Segment k applies from company value `from`: k investors have converted.
+    var segs = [{ from: P, P: P, S: S, n: 0 }];
+    for (i = 0; i < list.length && isFinite(list[i].t); i++) {
+      var from = P + S * list[i].t;
+      P = Math.max(0, P - list[i].A); S += list[i].o;
+      segs.push({ from: from, P: P, S: S, n: i + 1 });
+    }
+    function at(V) {
+      var k = 0, j;
+      for (j = 1; j < segs.length; j++) if (segs[j].from <= V) k = j;
+      return segs[k];
+    }
+    return {
+      total: total, shares: shares, count: list.length, segs: segs, at: at,
+      // Value of 100% of the ordinary shares at company value V.
+      unit: function (V) { var s = at(V), u = (V - s.P) / s.S; return u > 0 ? u : 0; },
+      // Company value at which 100% of the ordinary shares is worth u.
+      inv: function (u) {
+        if (!(u > 0)) return segs[0].from;
+        var k = 0, j;
+        for (j = 1; j < segs.length; j++) if ((segs[j].from - segs[j].P) / segs[j].S <= u) k = j;
+        return segs[k].P + segs[k].S * u;
+      }
+    };
+  }
+
   // Cap a fit at a maximum company value: X becomes min(X, cap).
   function capFit(f, cap) {
     var lc = Math.log(cap);
@@ -211,26 +267,35 @@
     return isFinite(m) ? m : Infinity;
   }
 
-  // E[ln(F + stake * max(0, X - prefs))] where X = 0 for the bottom
-  // (1 - smax) of scenarios.
+  // E[ln(F + stake * unit(X))] where X = 0 for the bottom (1 - smax) of
+  // scenarios. `prefs` is an amount, a list, or a waterfall.
   function expectedLog(F, stake, prefs, f, smax) {
     var lnF = Math.log(F);
     if (!(stake > 0) || !(smax > 0)) return lnF;
+    var w = prefs && prefs.unit ? prefs : waterfall(prefs);
     var lns = Math.log(stake);
     var tail = tailIntegral(smax, function (s) {
       var l = f.lnq(s);
       if (l > 600) return l + lns;         // F and prefs are negligible; avoids overflow
-      var v = Math.exp(l) - prefs;
+      var v = w.unit(Math.exp(l));
       return v > 0 ? Math.log(F + stake * v) : lnF;
     });
     return (1 - smax) * lnF + tail;
   }
 
-  // E[max(0, X - prefs)] over the top smax of scenarios.
-  function expectedValue(prefs, f, smax) {
-    var s = Math.min(smax, f.sf(prefs));   // scenarios that clear the preferences
-    if (!(s > 0)) return 0;
-    return f.mean(s) - prefs * s;
+  // E[unit(X)] over the top smax of scenarios, one linear segment at a time.
+  function expectedValue(w, f, smax) {
+    var total = 0, k, seg, s, sNext, m;
+    for (k = 0; k < w.segs.length; k++) {
+      seg = w.segs[k];
+      s = Math.min(smax, f.sf(seg.from));                                  // scenarios at or above this segment
+      sNext = k + 1 < w.segs.length ? Math.min(smax, f.sf(w.segs[k + 1].from)) : 0;
+      if (!(s > sNext)) continue;
+      m = f.mean(s);
+      if (!isFinite(m)) return Infinity;
+      total += (m - (sNext > 0 ? f.mean(sNext) : 0) - seg.P * (s - sNext)) / seg.S;
+    }
+    return total;
   }
 
   // ---------- evaluation ----------
@@ -238,15 +303,18 @@
   function evaluate(st) {
     var F = st.fortune, S = st.salePrice;
     var stake = st.stake / 100, q = st.pFail / 100, k = st.pKill / 100, p0 = st.pZero / 100;
-    var P = st.prefs || 0, dil = (st.dilution || 0) / 100;
-    if (!(F > 0) || !isFinite(F)) return { error: 'Your outside fortune must be greater than zero — log-wealth is undefined at nothing.', field: 'fortune' };
+    var dil = (st.dilution || 0) / 100;
+    if (!(F > 0) || !isFinite(F)) return { error: 'Your outside fortune must be greater than zero. Kelly scores the logarithm of your fortune, which is undefined at nothing, so with zero it would sell at any price.', field: 'fortune' };
     if (!(S >= 0) || !isFinite(S)) return { error: 'Enter a sale price.', field: 'salePrice' };
-    if (!(P >= 0) || !isFinite(P)) return { error: 'Preferences cannot be negative.', field: 'prefs' };
     if (!(stake > 0 && stake <= 1)) return { error: 'Your share must be between 0% and 100%.', field: 'stake' };
     if (!(q >= 0 && q <= 1)) return { error: 'The chance the deal fails must be between 0% and 100%.', field: 'pFail' };
     if (!(dil >= 0 && dil <= 1)) return { error: 'Future dilution must be between 0% and 100%.', field: 'dilution' };
     if (!(k >= 0 && k <= 1)) return { error: 'The chance a failed deal kills the company must be between 0% and 100%.', field: 'pKill' };
     if (!(p0 >= 0 && p0 < 1)) return { error: 'The chance of zero must be at least 0% and below 100%.', field: 'pZero' };
+    var w = waterfall(st.prefs || 0);
+    if (w.error) return { error: w.error, field: 'prefs' };
+    if (stake + w.shares > 1 + 1e-9) return { error: 'Your share and the investors’ shares add up to more than 100%.', field: 'prefs' };
+    var P = w.total;
 
     var f = fit(st.dist, [
       { p: st.pt1p / 100, x: st.pt1x },
@@ -261,13 +329,13 @@
     }
 
     var smax = 1 - p0;
-    var proceeds = stake * Math.max(0, S - P);
+    var proceeds = stake * w.unit(S);
     var holdStake = stake * (1 - dil);   // the sale happens before any further dilution
-    var eHold = expectedLog(F, holdStake, P, f, smax);
+    var eHold = expectedLog(F, holdStake, w, f, smax);
     // Deal fails: the company dies with prob k, otherwise the hold outcomes are unchanged.
     var eAfterFail = k * Math.log(F) + (1 - k) * eHold;
     var eSell = (1 - q) * Math.log(F + proceeds) + q * eAfterFail;
-    var evHold = holdStake > 0 ? holdStake * expectedValue(P, f, smax) : 0;
+    var evHold = holdStake > 0 ? holdStake * expectedValue(w, f, smax) : 0;
 
     return {
       fit: f,
@@ -280,7 +348,9 @@
       evHold: evHold,
       evSell: (1 - q) * proceeds + (q * (1 - k) > 0 ? q * (1 - k) * evHold : 0),
       proceeds: proceeds,
-      prefs: P,
+      prefs: P,                          // every preference added up
+      waterfall: w,
+      sale: w.at(S),                     // who converts at the sale price
       cap: cap,
       holdStake: holdStake,
       payChance: holdStake > 0 ? Math.min(smax, f.sf(P)) : 0,   // chance holding pays you anything
@@ -356,7 +426,7 @@
 
   var api = {
     DISTS: DISTS, MONEY_KEYS: MONEY_KEYS,
-    fit: fit, topPoint: topPoint, evaluate: evaluate, solve: solve, expectedLog: expectedLog, compact: compact,
+    fit: fit, waterfall: waterfall, topPoint: topPoint, evaluate: evaluate, solve: solve, expectedLog: expectedLog, compact: compact,
     normInv: normInv, normSf: normSf
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

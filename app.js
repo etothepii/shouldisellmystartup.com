@@ -4,7 +4,7 @@
   var K = window.Kelly;
   var LS_KEY = 'shouldisellmystartup:v1';
   var DEFAULTS = {
-    fortune: 500e3, stake: 30,
+    fortune: 500e3, prefs: 0, stake: 30,
     salePrice: 20e6, pFail: 15, haircut: 20,
     pZero: 90, dist: 'pareto',
     pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9,
@@ -12,6 +12,7 @@
   };
   var LABELS = {
     fortune: 'your outside fortune',
+    prefs: 'the preferences',
     stake: 'your share',
     salePrice: 'the sale price',
     pFail: 'the chance the deal fails',
@@ -204,6 +205,11 @@
     } else if (!even && (res.evHold > res.evSell) !== (res.decision === 'hold')) {
       notes.push('Average payout points the other way (' + money(res.evSell) + ' selling against ' + money(res.evHold) + ' holding). Kelly disagrees because you only get to run this startup once.');
     }
+    if (res.prefs > 0 && res.proceeds === 0) {
+      notes.push('The preferences swallow the whole sale price, so selling pays you nothing.');
+    } else if (res.prefs > 0) {
+      notes.push('After ' + money(res.prefs) + ' of preferences, the sale leaves ' + money(state.salePrice - res.prefs) + ', of which ' + money(res.proceeds) + ' is yours.');
+    }
     if (state.haircut === 0 && state.pFail > 0 && state.pFail < 100) {
       notes.push('With no damage from a failed deal, the chance of it failing cannot change the answer: a dead deal just puts you back to holding.');
     }
@@ -232,26 +238,32 @@
     if (!res || res.error) { $('chart-sub').textContent = ''; return; }
 
     var stake = state.stake / 100, f = res.fit, smax = res.smax, def = K.DISTS[state.dist];
-    $('chart-sub').textContent = (state.pZero > 0 ? 'In ' + pct(state.pZero) + ' of scenarios you get nothing. ' : '') +
+    var P = res.prefs, nothing = (1 - res.payChance) * 100;
+    $('chart-sub').textContent = (nothing > 0 ? 'In ' + pct(nothing) + ' of scenarios you get nothing. ' : '') +
       'The curve shows the chance of walking away with at least each amount.';
 
     var W = svg.clientWidth || 600, H = 300, m = { l: 46, r: 16, t: 26, b: 30 };
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
 
     // x range (log10 of your payout)
-    var pay = function (s) { return Math.log(stake) / Math.LN10 + f.lnq(s) / Math.LN10; };
-    var xs = [pay(Math.min(smax, 0.98)), pay(smax / 300)];
+    var top = stake * (Math.exp(f.lnq(smax / 300)) - P);
+    if (!(top > 0)) top = Math.max(res.proceeds, 1);
+    var pay = function (s) {
+      var v = stake * (Math.exp(f.lnq(s)) - P);
+      return Math.log(Math.max(v, top / 1e6)) / Math.LN10;   // floor keeps wiped-out scenarios on the axis
+    };
+    var xs = [pay(Math.min(smax, 0.98)), Math.log(top) / Math.LN10];
     if (res.proceeds > 0) xs.push(Math.log(res.proceeds) / Math.LN10);
     var pts = [];
     for (var i = 1; i <= def.points; i++) {
-      var px = state['pt' + i + 'x'] * stake, pp = def.noProb ? smax : state['pt' + i + 'p'] / 100;
-      if (pp <= smax + 1e-12) { pts.push({ x: px, p: pp }); xs.push(Math.log(px) / Math.LN10); }
+      var px = (state['pt' + i + 'x'] - P) * stake, pp = def.noProb ? smax : state['pt' + i + 'p'] / 100;
+      if (px > 0 && pp <= smax + 1e-12) { pts.push({ x: px, p: pp }); xs.push(Math.log(px) / Math.LN10); }
     }
     var x0 = Math.min.apply(null, xs) - 0.4, x1 = Math.max.apply(null, xs) + 0.4;
     x0 = Math.max(x0, x1 - 14);
     var X = function (lx) { return m.l + (lx - x0) / (x1 - x0) * (W - m.l - m.r); };
     var Y = function (p) { return H - m.b - p / smax * (H - m.t - m.b); };
-    var chance = function (lx) { return Math.min(smax, f.sf(Math.pow(10, lx) / stake)); };
+    var chance = function (lx) { return Math.min(smax, f.sf(Math.pow(10, lx) / stake + P)); };
 
     // grid + axes
     [0, 0.5, 1].forEach(function (t) {

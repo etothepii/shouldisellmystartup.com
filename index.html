@@ -27,13 +27,17 @@
       <p class="hint">Press <span class="slack demo">solve</span> beside any number to make it the slack variable. It is then goal-seeked to the point where Kelly is indifferent between selling and holding.</p>
 
       <section class="card">
-        <h2>You</h2>
+        <h2>You and the cap table</h2>
         <div class="row">
           <label>Fortune outside the startup<small>Everything you would still have if the company went to zero.</small></label>
           <span data-ctl="fortune"></span>
         </div>
         <div class="row">
-          <label>Your share of the proceeds<small>Applied to the sale price and to every hold outcome.</small></label>
+          <label>Preferences ahead of you<small>Liquidation preferences paid out of any exit, the sale or a later one, before your share is applied.</small></label>
+          <span data-ctl="prefs"></span>
+        </div>
+        <div class="row">
+          <label>Your share of what is left<small>Applied to the sale price and to every hold outcome, after preferences.</small></label>
           <span data-ctl="stake"></span>
         </div>
       </section>

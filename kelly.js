@@ -9,8 +9,8 @@
  *          "p% chance of at least $x" points (probabilities are unconditional).
  *          Your fortune ends at F + payout(X).
  *   Sell:  with prob (1 - pFail) you bank F + payout(salePrice).
- *          with prob pFail the deal dies and you are back to holding, with every
- *          company value reduced by `haircut`.
+ *          with prob pFail the deal dies and you are back to holding, except that
+ *          with prob pKill the failed process kills the company outright.
  *   Kelly: pick the option with the higher E[ln(fortune)].
  */
 (function (root) {
@@ -187,14 +187,14 @@
     return isFinite(m) ? m : Infinity;
   }
 
-  // E[ln(F + stake * max(0, mult * X - prefs))] where X = 0 for the bottom
+  // E[ln(F + stake * max(0, X - prefs))] where X = 0 for the bottom
   // (1 - smax) of scenarios.
-  function expectedLog(F, stake, mult, prefs, f, smax) {
+  function expectedLog(F, stake, prefs, f, smax) {
     var lnF = Math.log(F);
-    if (!(stake > 0) || !(mult > 0) || !(smax > 0)) return lnF;
-    var lnm = Math.log(mult), lns = Math.log(stake);
+    if (!(stake > 0) || !(smax > 0)) return lnF;
+    var lns = Math.log(stake);
     var tail = tailIntegral(smax, function (s) {
-      var l = f.lnq(s) + lnm;
+      var l = f.lnq(s);
       if (l > 600) return l + lns;         // F and prefs are negligible; avoids overflow
       var v = Math.exp(l) - prefs;
       return v > 0 ? Math.log(F + stake * v) : lnF;
@@ -202,26 +202,25 @@
     return (1 - smax) * lnF + tail;
   }
 
-  // E[max(0, mult * X - prefs)] over the top smax of scenarios.
-  function expectedValue(mult, prefs, f, smax) {
-    if (!(mult > 0)) return 0;
-    var s = Math.min(smax, f.sf(prefs / mult));   // scenarios that clear the preferences
+  // E[max(0, X - prefs)] over the top smax of scenarios.
+  function expectedValue(prefs, f, smax) {
+    var s = Math.min(smax, f.sf(prefs));   // scenarios that clear the preferences
     if (!(s > 0)) return 0;
-    return mult * f.mean(s) - prefs * s;
+    return f.mean(s) - prefs * s;
   }
 
   // ---------- evaluation ----------
 
   function evaluate(st) {
     var F = st.fortune, S = st.salePrice;
-    var stake = st.stake / 100, q = st.pFail / 100, h = st.haircut / 100, p0 = st.pZero / 100;
+    var stake = st.stake / 100, q = st.pFail / 100, k = st.pKill / 100, p0 = st.pZero / 100;
     var P = st.prefs || 0;
     if (!(F > 0) || !isFinite(F)) return { error: 'Your outside fortune must be greater than zero — log-wealth is undefined at nothing.', field: 'fortune' };
     if (!(S >= 0) || !isFinite(S)) return { error: 'Enter a sale price.', field: 'salePrice' };
     if (!(P >= 0) || !isFinite(P)) return { error: 'Preferences cannot be negative.', field: 'prefs' };
     if (!(stake > 0 && stake <= 1)) return { error: 'Your share must be between 0% and 100%.', field: 'stake' };
     if (!(q >= 0 && q <= 1)) return { error: 'The chance the deal fails must be between 0% and 100%.', field: 'pFail' };
-    if (!(h >= 0 && h <= 1)) return { error: 'The failed-deal damage must be between 0% and 100%.', field: 'haircut' };
+    if (!(k >= 0 && k <= 1)) return { error: 'The chance a failed deal kills the company must be between 0% and 100%.', field: 'pKill' };
     if (!(p0 >= 0 && p0 < 1)) return { error: 'The chance of zero must be at least 0% and below 100%.', field: 'pZero' };
 
     var f = fit(st.dist, [
@@ -232,11 +231,11 @@
 
     var smax = 1 - p0;
     var proceeds = stake * Math.max(0, S - P);
-    var eHold = expectedLog(F, stake, 1, P, f, smax);
-    var eHoldDamaged = h === 0 ? eHold : expectedLog(F, stake, 1 - h, P, f, smax);
-    var eSell = (1 - q) * Math.log(F + proceeds) + q * eHoldDamaged;
-    var evHold = stake * expectedValue(1, P, f, smax);
-    var evDamaged = h === 0 ? evHold : stake * expectedValue(1 - h, P, f, smax);
+    var eHold = expectedLog(F, stake, P, f, smax);
+    // Deal fails: the company dies with prob k, otherwise the hold outcomes are unchanged.
+    var eAfterFail = k * Math.log(F) + (1 - k) * eHold;
+    var eSell = (1 - q) * Math.log(F + proceeds) + q * eAfterFail;
+    var evHold = stake * expectedValue(P, f, smax);
 
     return {
       fit: f,
@@ -247,7 +246,7 @@
       ceHold: Math.exp(eHold) - F,       // certain payout you'd value equally
       ceSell: Math.exp(eSell) - F,
       evHold: evHold,
-      evSell: (1 - q) * proceeds + (q > 0 ? q * evDamaged : 0),
+      evSell: (1 - q) * proceeds + (q * (1 - k) > 0 ? q * (1 - k) * evHold : 0),
       proceeds: proceeds,
       prefs: P,
       payChance: Math.min(smax, f.sf(P)),   // chance holding pays you anything

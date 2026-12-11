@@ -5,7 +5,7 @@
   var LS_KEY = 'shouldisellmystartup:v1';
   var DEFAULTS = {
     fortune: 500e3, prefs: 0, stake: 30,
-    salePrice: 20e6, pFail: 15, haircut: 20,
+    salePrice: 20e6, pFail: 15, pKill: 20,
     pZero: 90, dist: 'pareto',
     pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9,
     slack: null
@@ -16,7 +16,7 @@
     stake: 'your share',
     salePrice: 'the sale price',
     pFail: 'the chance the deal fails',
-    haircut: 'the failed-deal damage',
+    pKill: 'the chance a failed deal kills the company',
     pZero: 'the chance of zero',
     pt1p: 'the first point’s probability',
     pt1x: 'the first point’s value',
@@ -210,8 +210,8 @@
     } else if (res.prefs > 0) {
       notes.push('After ' + money(res.prefs) + ' of preferences, the sale leaves ' + money(state.salePrice - res.prefs) + ', of which ' + money(res.proceeds) + ' is yours.');
     }
-    if (state.haircut === 0 && state.pFail > 0 && state.pFail < 100) {
-      notes.push('With no damage from a failed deal, the chance of it failing cannot change the answer: a dead deal just puts you back to holding.');
+    if (state.pKill === 0 && state.pFail > 0 && state.pFail < 100) {
+      notes.push('With no chance of a failed deal killing the company, the chance of it failing cannot change the answer: a dead deal just puts you back to holding.');
     }
     var smaxPct = 100 - state.pZero, def = K.DISTS[state.dist];
     if (!def.noProb && (state.pt1p > smaxPct + 1e-9 || (def.points > 1 && state.pt2p > smaxPct + 1e-9))) {

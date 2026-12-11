@@ -55,7 +55,25 @@ main, .top, footer { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 
 /* ---------- verdict ---------- */
 .verdict { padding: 38px 0 30px; }
-.eyebrow { margin: 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.eyebrow { margin: 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.info { position: relative; display: inline-flex; }
+.info button {
+  width: 18px; height: 18px; padding: 0; border-radius: 50%; cursor: pointer;
+  font: italic 600 12px/1 var(--serif); letter-spacing: 0; text-transform: none;
+  color: var(--muted); background: none; border: 1px solid var(--muted);
+}
+.info button:hover, .info.open button { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.info-pop {
+  display: none; position: absolute; z-index: 10; top: calc(100% + 8px); left: -8px;
+  width: min(380px, calc(100vw - 40px)); padding: 14px 16px;
+  background: var(--card); color: var(--muted); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+  font: 13.5px/1.5 var(--sans); letter-spacing: 0; text-transform: none;
+}
+.info-pop > * { display: block; }
+.info-pop > span { margin-top: 8px; }
+.info-pop strong { color: var(--ink); font: 600 16px var(--serif); }
+.info:hover .info-pop, .info:focus-within .info-pop, .info.open .info-pop { display: block; }
 .verdict h1 {
   margin: 2px 0 8px; font: 600 clamp(52px, 10vw, 96px)/1 var(--serif); letter-spacing: -.03em;
 }
@@ -98,7 +116,6 @@ main, .top, footer { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 }
 .card h2 { margin: 0 0 6px; font: 600 20px var(--serif); letter-spacing: -.01em; }
 .card .sub { margin: 0 0 8px; color: var(--muted); font-size: 13.5px; }
-.how p { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; }
 .hint { margin: 0; font-size: 13.5px; color: var(--muted); }
 
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }

@@ -15,7 +15,18 @@
 
 <main>
   <section class="verdict" id="verdict" aria-live="polite">
-    <p class="eyebrow" id="v-eyebrow">Kelly says</p>
+    <p class="eyebrow">
+      <span id="v-eyebrow">Kelly says</span>
+      <span class="info" id="info">
+        <button type="button" aria-label="How this works" aria-expanded="false" aria-controls="info-pop">i</button>
+        <span class="info-pop" id="info-pop" role="tooltip">
+          <strong>How this works</strong>
+          <span>The distribution is fitted to your points using their stated probabilities, then the worst scenarios, as many as your chance of zero, are set to nothing.</span>
+          <span>Each choice is scored by the expected <em>logarithm</em> of your fortune afterwards. That is the Kelly criterion: it maximises long-run growth and punishes outcomes that leave you with little.</span>
+          <span>The "worth to you" figure is the certain payout that scores the same as the gamble. Everything is saved in this browser only.</span>
+        </span>
+      </span>
+    </p>
     <h1 id="v-head">&nbsp;</h1>
     <p class="lede" id="v-sub"></p>
     <div class="scores" id="scores"></div>
@@ -98,12 +109,6 @@
         </div>
       </section>
 
-      <section class="card how">
-        <h2>How this works</h2>
-        <p>The distribution is fitted to your points using their stated probabilities, then the worst scenarios, as many as your chance of zero, are set to nothing.</p>
-        <p>Each choice is scored by the expected <em>logarithm</em> of your fortune afterwards. That is the Kelly criterion: it maximises long-run growth and punishes outcomes that leave you with little.</p>
-        <p>The "worth to you" figure is the certain payout that scores the same as the gamble. Everything is saved in this browser only.</p>
-      </section>
     </div>
   </div>
 </main>

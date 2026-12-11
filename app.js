@@ -101,6 +101,19 @@
     K.DISTS[d].button = b;
   });
 
+  // "How this works" tooltip: hover or focus shows it; click pins it for touch.
+  var info = $('info'), infoBtn = info.querySelector('button');
+  function setInfo(open) {
+    info.classList.toggle('open', open);
+    infoBtn.setAttribute('aria-expanded', String(open));
+  }
+  infoBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setInfo(!info.classList.contains('open'));
+  });
+  document.addEventListener('click', function (e) { if (!info.contains(e.target)) setInfo(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { setInfo(false); infoBtn.blur(); } });
+
   $('reset').addEventListener('click', function () {
     var k; for (k in DEFAULTS) state[k] = DEFAULTS[k];
     update();

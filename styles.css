@@ -167,7 +167,10 @@ button.slack:hover { color: var(--slack); border-color: var(--slack); }
 }
 .seg button[aria-checked="true"] { background: var(--ink); color: var(--bg); }
 .points { border-top: 1px solid var(--line); padding-top: 6px; }
-.sentence { margin: 8px 0; line-height: 2.5; }
+.sentence { margin: 0; padding: 10px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.sentence + .sentence { border-top: 1px solid var(--line); }
+.sentence .with-prob { display: inline-flex; align-items: center; gap: 10px; }
+.sentence .ctl.money input { width: 17ch; }
 [hidden] { display: none !important; }
 
 /* ---------- chart ---------- */

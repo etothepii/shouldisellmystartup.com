@@ -42,7 +42,44 @@
       if (k === 'dist') { if (K.DISTS[saved.dist]) s.dist = saved.dist; }
       else if (typeof saved[k] === 'number' && isFinite(saved[k])) s[k] = saved[k];
     }
+    applyLink(s);
     return s;
+  }
+
+  // ---------- shareable links ----------
+  // A link carries every input as a query parameter named after its state key.
+  function makeLink() {
+    var q = Object.keys(DEFAULTS).map(function (k) { return k + '=' + encodeURIComponent(state[k]); });
+    return location.href.split(/[?#]/)[0] + '?' + q.join('&');
+  }
+  // Values in the URL win over saved ones. The query is then dropped from the
+  // address bar so that a reload keeps later edits rather than reverting to the link.
+  function applyLink(s) {
+    var params, k, v, found = false;
+    try { params = new URLSearchParams(location.search); } catch (e) { return; }
+    for (k in DEFAULTS) {
+      if (!params.has(k)) continue;
+      if (k === 'dist') { if (K.DISTS[params.get(k)]) { s.dist = params.get(k); found = true; } continue; }
+      v = parseFloat(params.get(k));
+      if (isFinite(v) && v >= 0) { s[k] = v; found = true; }
+    }
+    if (found) {
+      try { history.replaceState(null, '', location.pathname); } catch (e) { /* file:// in some browsers */ }
+    }
+  }
+  function copyText(text, done) {
+    var fallback = function () {
+      var t = document.createElement('textarea');
+      t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(t);
+      done(ok);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    } else fallback();
   }
   function save() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
@@ -117,6 +154,18 @@
   });
   document.addEventListener('click', function (e) { if (!info.contains(e.target)) setInfo(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { setInfo(false); infoBtn.blur(); } });
+
+  var linkBtn = $('link'), linkTimer;
+  linkBtn.addEventListener('click', function () {
+    var url = makeLink();
+    copyText(url, function (ok) {
+      if (!ok) { window.prompt('Copy this link:', url); return; }
+      linkBtn.textContent = 'Link copied';
+      linkBtn.classList.add('done');
+      clearTimeout(linkTimer);
+      linkTimer = setTimeout(function () { linkBtn.textContent = 'Make link'; linkBtn.classList.remove('done'); }, 1800);
+    });
+  });
 
   $('reset').addEventListener('click', function () {
     var k; for (k in DEFAULTS) state[k] = DEFAULTS[k];

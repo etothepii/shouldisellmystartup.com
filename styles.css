@@ -52,6 +52,9 @@ main, .top, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
   border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer;
 }
 .ghost:hover { color: var(--ink); border-color: var(--muted); }
+.ghost.done { color: var(--accent); border-color: var(--accent); }
+.actions { display: flex; gap: 8px; }
+.top { flex-wrap: wrap; gap: 10px; }
 
 /* ---------- verdict ---------- */
 .verdict { padding: 38px 0 30px; }

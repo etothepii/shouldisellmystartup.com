@@ -6,7 +6,7 @@
   var DEFAULTS = {
     fortune: 500e3, prefs: 0, stake: 30,
     salePrice: 20e6, pFail: 15, pKill: 20,
-    pZero: 90, dist: 'pareto',
+    dilution: 0, pZero: 90, dist: 'pareto',
     pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9,
     slack: null
   };
@@ -17,6 +17,7 @@
     salePrice: 'the sale price',
     pFail: 'the chance the deal fails',
     pKill: 'the chance a failed deal kills the company',
+    dilution: 'the future dilution',
     pZero: 'the chance of zero',
     pt1p: 'the first point’s probability',
     pt1x: 'the first point’s value',
@@ -236,8 +237,9 @@
     $('tip').hidden = true;
     geom = null;
     if (!res || res.error) { $('chart-sub').textContent = ''; return; }
+    if (!(res.holdStake > 0)) { $('chart-sub').textContent = 'With your stake fully diluted, holding pays you nothing in every scenario.'; return; }
 
-    var stake = state.stake / 100, f = res.fit, smax = res.smax, def = K.DISTS[state.dist];
+    var stake = res.holdStake, f = res.fit, smax = res.smax, def = K.DISTS[state.dist];
     var P = res.prefs, nothing = (1 - res.payChance) * 100;
     $('chart-sub').textContent = (nothing > 0 ? 'In ' + pct(nothing) + ' of scenarios you get nothing. ' : '') +
       'The curve shows the chance of walking away with at least each amount.';

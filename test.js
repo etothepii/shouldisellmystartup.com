@@ -8,7 +8,7 @@ function near(name, got, want, tol) {
 }
 
 var base = {
-  fortune: 500e3, salePrice: 20e6, prefs: 0, stake: 30, pFail: 15, pKill: 20, pZero: 90,
+  fortune: 500e3, salePrice: 20e6, prefs: 0, dilution: 0, stake: 30, pFail: 15, pKill: 20, pZero: 90,
   dist: 'pareto', pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9
 };
 function with_(o) { var c = {}, k; for (k in base) c[k] = base[k]; for (k in o) c[k] = o[k]; return c; }
@@ -48,7 +48,7 @@ near('lognormal mean', ln.mean(1), 1e6 * Math.exp(0.5), 1e-4);
 near('exponential mean', e.mean(1), 1 / e.params.rate, 1e-12);
 
 // 6. Goal seek lands on indifference for every slack variable that has one.
-['salePrice', 'prefs', 'fortune', 'stake', 'pFail', 'pKill', 'pZero', 'pt1p', 'pt1x', 'pt2p', 'pt2x'].forEach(function (key) {
+['salePrice', 'prefs', 'fortune', 'stake', 'pFail', 'pKill', 'dilution', 'pZero', 'pt1p', 'pt1x', 'pt2p', 'pt2x'].forEach(function (key) {
   var s = K.solve(base, key);
   if (s.error) { console.log('INFO no break-even for ' + key + ' (always ' + s.always + ')'); return; }
   var o = {}; o[key] = s.value;
@@ -77,6 +77,13 @@ var kb = K.evaluate(with_({ dist: 'fixed', pt1x: 100e6, pZero: 90 }));
 var lnF = Math.log(500e3), lnWin = Math.log(500e3 + 30e6);
 near('pKill eSell', kb.eSell, 0.85 * Math.log(500e3 + 6e6) + 0.03 * lnF + 0.12 * (0.9 * lnF + 0.1 * lnWin), 1e-7);
 near('pKill evSell', kb.evSell, 0.85 * 6e6 + 0.12 * 0.1 * 30e6, 1e-12);
+
+// 10. Future dilution shrinks the hold stake but not the sale.
+var dl = K.evaluate(with_({ dist: 'fixed', pt1x: 100e6, pZero: 80, pKill: 0, dilution: 25, prefs: 15e6 }));
+near('dilution proceeds untouched', dl.proceeds, 0.3 * 5e6, 1e-12);
+near('dilution eHold', dl.eHold, 0.8 * Math.log(500e3) + 0.2 * Math.log(500e3 + 0.225 * 85e6), 1e-7);
+near('dilution evHold', dl.evHold, 0.2 * 0.225 * 85e6, 1e-12);
+near('full dilution leaves the fortune', K.evaluate(with_({ dilution: 100 })).ceHold, 0, 1e-6);
 
 var rr = K.evaluate(base);
 console.log('\nbase case:', rr.decision, 'ceHold=$' + K.compact(rr.ceHold), 'ceSell=$' + K.compact(rr.ceSell), 'evHold=' + rr.evHold, 'evSell=' + rr.evSell);

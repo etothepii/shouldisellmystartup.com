@@ -7,7 +7,8 @@
  *   Hold:  company value X is 0 for the bottom pZero of scenarios; above that it
  *          follows the quantiles of a distribution fitted to the user's
  *          "p% chance of at least $x" points (probabilities are unconditional).
- *          Your fortune ends at F + payout(X).
+ *          Future dilution shrinks your stake in these outcomes only:
+ *          your fortune ends at F + (1 - dilution) * payout(X).
  *   Sell:  with prob (1 - pFail) you bank F + payout(salePrice).
  *          with prob pFail the deal dies and you are back to holding, except that
  *          with prob pKill the failed process kills the company outright.
@@ -214,12 +215,13 @@
   function evaluate(st) {
     var F = st.fortune, S = st.salePrice;
     var stake = st.stake / 100, q = st.pFail / 100, k = st.pKill / 100, p0 = st.pZero / 100;
-    var P = st.prefs || 0;
+    var P = st.prefs || 0, dil = (st.dilution || 0) / 100;
     if (!(F > 0) || !isFinite(F)) return { error: 'Your outside fortune must be greater than zero — log-wealth is undefined at nothing.', field: 'fortune' };
     if (!(S >= 0) || !isFinite(S)) return { error: 'Enter a sale price.', field: 'salePrice' };
     if (!(P >= 0) || !isFinite(P)) return { error: 'Preferences cannot be negative.', field: 'prefs' };
     if (!(stake > 0 && stake <= 1)) return { error: 'Your share must be between 0% and 100%.', field: 'stake' };
     if (!(q >= 0 && q <= 1)) return { error: 'The chance the deal fails must be between 0% and 100%.', field: 'pFail' };
+    if (!(dil >= 0 && dil <= 1)) return { error: 'Future dilution must be between 0% and 100%.', field: 'dilution' };
     if (!(k >= 0 && k <= 1)) return { error: 'The chance a failed deal kills the company must be between 0% and 100%.', field: 'pKill' };
     if (!(p0 >= 0 && p0 < 1)) return { error: 'The chance of zero must be at least 0% and below 100%.', field: 'pZero' };
 
@@ -231,11 +233,12 @@
 
     var smax = 1 - p0;
     var proceeds = stake * Math.max(0, S - P);
-    var eHold = expectedLog(F, stake, P, f, smax);
+    var holdStake = stake * (1 - dil);   // the sale happens before any further dilution
+    var eHold = expectedLog(F, holdStake, P, f, smax);
     // Deal fails: the company dies with prob k, otherwise the hold outcomes are unchanged.
     var eAfterFail = k * Math.log(F) + (1 - k) * eHold;
     var eSell = (1 - q) * Math.log(F + proceeds) + q * eAfterFail;
-    var evHold = stake * expectedValue(P, f, smax);
+    var evHold = holdStake > 0 ? holdStake * expectedValue(P, f, smax) : 0;
 
     return {
       fit: f,
@@ -249,7 +252,8 @@
       evSell: (1 - q) * proceeds + (q * (1 - k) > 0 ? q * (1 - k) * evHold : 0),
       proceeds: proceeds,
       prefs: P,
-      payChance: Math.min(smax, f.sf(P)),   // chance holding pays you anything
+      holdStake: holdStake,
+      payChance: holdStake > 0 ? Math.min(smax, f.sf(P)) : 0,   // chance holding pays you anything
       decision: eSell >= eHold ? 'sell' : 'hold'
     };
   }

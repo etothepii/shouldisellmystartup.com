@@ -7,8 +7,7 @@
     fortune: 500e3, prefs: 0, stake: 30,
     salePrice: 20e6, pFail: 15, pKill: 20,
     dilution: 0, pZero: 90, dist: 'pareto',
-    pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9,
-    slack: null
+    pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9
   };
   var LABELS = {
     fortune: 'your outside fortune',
@@ -28,6 +27,11 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = load();
   var controls = {};
+  // Result of the most recent press of a "solve" button. Solving is one-shot:
+  // the value is set once and any later edit clears this, so nothing re-solves.
+  var lastSolve = null;
+  var TOSS_UP = 0.01;   // options within 1% of each other count as a toss-up
+  function edited() { lastSolve = null; update(); }
 
   // ---------- persistence ----------
   function load() {
@@ -36,7 +40,6 @@
     for (k in DEFAULTS) {
       s[k] = DEFAULTS[k];
       if (k === 'dist') { if (K.DISTS[saved.dist]) s.dist = saved.dist; }
-      else if (k === 'slack') { if (LABELS[saved.slack]) s.slack = saved.slack; }
       else if (typeof saved[k] === 'number' && isFinite(saved[k])) s[k] = saved[k];
     }
     return s;
@@ -72,21 +75,22 @@
       (isMoney ? '<span class="affix">$</span>' : '') +
       '<input type="text" inputmode="decimal" autocomplete="off" aria-label="' + LABELS[key] + '">' +
       (isMoney ? '' : '<span class="affix">%</span>') +
-      '<button type="button" class="slack" aria-pressed="false" title="Solve for ' + LABELS[key] +
-      ': find the value where Kelly is indifferent">solve</button>';
+      '<button type="button" class="slack" title="Solve for ' + LABELS[key] +
+      ' once: set it to the value where Kelly is indifferent">solve</button>';
     var input = el.querySelector('input'), btn = el.querySelector('button');
     controls[key] = { el: el, input: input, btn: btn };
 
     input.addEventListener('input', function () {
-      if (state.slack === key) return;
       var v = parse(key, input.value);
       el.classList.toggle('bad', !isFinite(v));
-      if (isFinite(v)) { state[key] = v; update(); }
+      if (isFinite(v)) { state[key] = v; edited(); }
     });
     input.addEventListener('blur', function () { el.classList.remove('bad'); paintInputs(); });
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') input.blur(); });
     btn.addEventListener('click', function () {
-      state.slack = state.slack === key ? null : key;
+      var r = K.solve(state, key);
+      if (!r.error) state[key] = r.value;
+      lastSolve = { key: key, result: r };
       update();
     });
   });
@@ -96,7 +100,7 @@
     b.type = 'button';
     b.setAttribute('role', 'radio');
     b.textContent = K.DISTS[d].label;
-    b.addEventListener('click', function () { state.dist = d; update(); });
+    b.addEventListener('click', function () { state.dist = d; edited(); });
     $('dist').appendChild(b);
     K.DISTS[d].button = b;
   });
@@ -116,34 +120,22 @@
 
   $('reset').addEventListener('click', function () {
     var k; for (k in DEFAULTS) state[k] = DEFAULTS[k];
-    update();
+    edited();
   });
 
   // ---------- render ----------
   function paintInputs() {
     Object.keys(controls).forEach(function (key) {
-      var c = controls[key], isSlack = state.slack === key;
+      var c = controls[key], isSlack = !!lastSolve && lastSolve.key === key && !lastSolve.result.error;
       if (document.activeElement !== c.input || isSlack) {
         c.input.value = K.MONEY_KEYS[key] ? moneyInput(state[key]) : pctInput(state[key]);
       }
-      c.input.readOnly = isSlack;
       c.el.classList.toggle('is-slack', isSlack);
-      c.btn.setAttribute('aria-pressed', String(isSlack));
-      c.btn.textContent = isSlack ? 'solved' : 'solve';
     });
   }
 
   function update() {
     var def = K.DISTS[state.dist];
-    // A slack variable that the chosen distribution does not use makes no sense.
-    if ((state.slack === 'pt2p' || state.slack === 'pt2x') && def.points < 2) state.slack = null;
-    if (state.slack === 'pt1p' && def.noProb) state.slack = null;
-
-    var solved = null;
-    if (state.slack) {
-      solved = K.solve(state, state.slack);
-      if (!solved.error) state[state.slack] = solved.value;
-    }
     var res = K.evaluate(state);
     save();
 
@@ -159,12 +151,12 @@
       'Values are for the whole company.';
 
     paintInputs();
-    paintVerdict(res, solved);
+    paintVerdict(res);
     lastRes = res;
     drawChart(res);
   }
 
-  function paintVerdict(res, solved) {
+  function paintVerdict(res) {
     var v = $('verdict'), notes = [];
     v.className = 'verdict';
     $('scores').innerHTML = '';
@@ -176,13 +168,17 @@
       return;
     }
     var other = function (d) { return d === 'sell' ? 'hold' : 'sell'; };
-    var key = state.slack;
+    var key = lastSolve && lastSolve.key, solved = lastSolve && lastSolve.result;
+    // Toss-up when the two "worth to you" figures are within 1% of each other.
+    var even = Math.abs(res.ceSell - res.ceHold) <= TOSS_UP * Math.max(Math.abs(res.ceSell), Math.abs(res.ceHold));
 
-    if (solved && !solved.error) {
+    if (even) {
       v.classList.add('even');
       $('v-eyebrow').textContent = 'Kelly is indifferent';
       $('v-head').textContent = 'Toss-up.';
-      $('v-sub').innerHTML = 'Selling and holding are worth the same to you when ' + LABELS[key] +
+      $('v-sub').innerHTML = !(solved && !solved.error)
+        ? 'Selling is worth a certain <strong>' + money(res.ceSell) + '</strong> to you and holding <strong>' + money(res.ceHold) + '</strong>. That is within 1% of each other, too close to call.'
+        : 'Selling and holding are worth the same to you when ' + LABELS[key] +
         ' is <strong>' + fmt(key, solved.value) + '</strong>. Above that, ' + solved.above +
         '. Below it, ' + other(solved.above) + '.';
     } else {
@@ -192,14 +188,13 @@
       $('v-sub').innerHTML = res.decision === 'sell'
         ? 'Taking the offer is worth a certain <strong>' + money(res.ceSell) + '</strong> to you. Holding on is only worth <strong>' + money(res.ceHold) + '</strong>.'
         : 'Holding on is worth a certain <strong>' + money(res.ceHold) + '</strong> to you. Taking the offer is only worth <strong>' + money(res.ceSell) + '</strong>.';
-      if (solved && solved.error) {
-        notes.push(solved.always
-          ? 'No break-even exists for ' + LABELS[key] + ': Kelly says ' + solved.always + ' at every value it could take.'
-          : 'No break-even could be found for ' + LABELS[key] + ' with the other inputs as they are.');
-      }
+    }
+    if (solved && solved.error) {
+      notes.push(solved.always
+        ? 'No break-even exists for ' + LABELS[key] + ': Kelly says ' + solved.always + ' at every value it could take.'
+        : 'No break-even could be found for ' + LABELS[key] + ' with the other inputs as they are.');
     }
 
-    var even = solved && !solved.error;
     $('scores').innerHTML = ['sell', 'hold'].map(function (d) {
       var ce = d === 'sell' ? res.ceSell : res.ceHold;
       var ev = d === 'sell' ? res.evSell : res.evHold;

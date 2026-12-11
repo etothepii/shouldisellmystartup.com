@@ -1,13 +1,16 @@
 /* Kelly engine for shouldisellmystartup.com
  *
  * Model
+ *   Preferences (liquidation preferences ahead of you) come off the company's
+ *   value in any exit before your share is applied:
+ *          payout(V) = stake * max(0, V - prefs)
  *   Hold:  company value X is 0 for the bottom pZero of scenarios; above that it
  *          follows the quantiles of a distribution fitted to the user's
  *          "p% chance of at least $x" points (probabilities are unconditional).
- *          Your fortune ends at F + stake * X.
- *   Sell:  with prob (1 - pFail) you bank F + stake * salePrice.
+ *          Your fortune ends at F + payout(X).
+ *   Sell:  with prob (1 - pFail) you bank F + payout(salePrice).
  *          with prob pFail the deal dies and you are back to holding, with every
- *          outcome reduced by `haircut`.
+ *          company value reduced by `haircut`.
  *   Kelly: pick the option with the higher E[ln(fortune)].
  */
 (function (root) {
@@ -42,7 +45,7 @@
     }
   };
 
-  var MONEY_KEYS = { fortune: 1, salePrice: 1, pt1x: 1, pt2x: 1 };
+  var MONEY_KEYS = { fortune: 1, salePrice: 1, prefs: 1, pt1x: 1, pt2x: 1 };
 
   // ---------- normal distribution helpers ----------
 
@@ -184,17 +187,27 @@
     return isFinite(m) ? m : Infinity;
   }
 
-  // E[ln(F + c * X)] where X = 0 for the bottom (1 - smax) of scenarios.
-  function expectedLog(F, c, f, smax) {
+  // E[ln(F + stake * max(0, mult * X - prefs))] where X = 0 for the bottom
+  // (1 - smax) of scenarios.
+  function expectedLog(F, stake, mult, prefs, f, smax) {
     var lnF = Math.log(F);
-    if (!(c > 0) || !(smax > 0)) return lnF;
-    var lnc = Math.log(c);
+    if (!(stake > 0) || !(mult > 0) || !(smax > 0)) return lnF;
+    var lnm = Math.log(mult), lns = Math.log(stake);
     var tail = tailIntegral(smax, function (s) {
-      var l = f.lnq(s) + lnc;
-      if (l > 600) return l;               // F is negligible; avoids overflow
-      return Math.log(F + Math.exp(l));
+      var l = f.lnq(s) + lnm;
+      if (l > 600) return l + lns;         // F and prefs are negligible; avoids overflow
+      var v = Math.exp(l) - prefs;
+      return v > 0 ? Math.log(F + stake * v) : lnF;
     });
     return (1 - smax) * lnF + tail;
+  }
+
+  // E[max(0, mult * X - prefs)] over the top smax of scenarios.
+  function expectedValue(mult, prefs, f, smax) {
+    if (!(mult > 0)) return 0;
+    var s = Math.min(smax, f.sf(prefs / mult));   // scenarios that clear the preferences
+    if (!(s > 0)) return 0;
+    return mult * f.mean(s) - prefs * s;
   }
 
   // ---------- evaluation ----------
@@ -202,8 +215,10 @@
   function evaluate(st) {
     var F = st.fortune, S = st.salePrice;
     var stake = st.stake / 100, q = st.pFail / 100, h = st.haircut / 100, p0 = st.pZero / 100;
+    var P = st.prefs || 0;
     if (!(F > 0) || !isFinite(F)) return { error: 'Your outside fortune must be greater than zero — log-wealth is undefined at nothing.', field: 'fortune' };
     if (!(S >= 0) || !isFinite(S)) return { error: 'Enter a sale price.', field: 'salePrice' };
+    if (!(P >= 0) || !isFinite(P)) return { error: 'Preferences cannot be negative.', field: 'prefs' };
     if (!(stake > 0 && stake <= 1)) return { error: 'Your share must be between 0% and 100%.', field: 'stake' };
     if (!(q >= 0 && q <= 1)) return { error: 'The chance the deal fails must be between 0% and 100%.', field: 'pFail' };
     if (!(h >= 0 && h <= 1)) return { error: 'The failed-deal damage must be between 0% and 100%.', field: 'haircut' };
@@ -216,10 +231,12 @@
     if (f.error) return { error: f.error, field: 'dist' };
 
     var smax = 1 - p0;
-    var eHold = expectedLog(F, stake, f, smax);
-    var eHoldDamaged = h === 0 ? eHold : expectedLog(F, stake * (1 - h), f, smax);
-    var eSell = (1 - q) * Math.log(F + stake * S) + q * eHoldDamaged;
-    var mean = f.mean(smax);
+    var proceeds = stake * Math.max(0, S - P);
+    var eHold = expectedLog(F, stake, 1, P, f, smax);
+    var eHoldDamaged = h === 0 ? eHold : expectedLog(F, stake, 1 - h, P, f, smax);
+    var eSell = (1 - q) * Math.log(F + proceeds) + q * eHoldDamaged;
+    var evHold = stake * expectedValue(1, P, f, smax);
+    var evDamaged = h === 0 ? evHold : stake * expectedValue(1 - h, P, f, smax);
 
     return {
       fit: f,
@@ -229,9 +246,11 @@
       diff: eSell - eHold,
       ceHold: Math.exp(eHold) - F,       // certain payout you'd value equally
       ceSell: Math.exp(eSell) - F,
-      evHold: stake * mean,
-      evSell: (1 - q) * stake * S + q * stake * (1 - h) * mean,
-      proceeds: stake * S,
+      evHold: evHold,
+      evSell: (1 - q) * proceeds + (q > 0 ? q * evDamaged : 0),
+      proceeds: proceeds,
+      prefs: P,
+      payChance: Math.min(smax, f.sf(P)),   // chance holding pays you anything
       decision: eSell >= eHold ? 'sell' : 'hold'
     };
   }

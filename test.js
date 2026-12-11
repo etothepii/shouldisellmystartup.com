@@ -8,7 +8,7 @@ function near(name, got, want, tol) {
 }
 
 var base = {
-  fortune: 500e3, salePrice: 20e6, stake: 30, pFail: 15, haircut: 20, pZero: 90,
+  fortune: 500e3, salePrice: 20e6, prefs: 0, stake: 30, pFail: 15, haircut: 20, pZero: 90,
   dist: 'pareto', pt1p: 2, pt1x: 100e6, pt2p: 1, pt2x: 1e9
 };
 function with_(o) { var c = {}, k; for (k in base) c[k] = base[k]; for (k in o) c[k] = o[k]; return c; }
@@ -34,7 +34,7 @@ near('exponential sf', e.sf(50e6), 0.05, 1e-12);
 //    E[ln X ; top smax] = smax*ln(xm) - (smax*ln(smax) - smax)/alpha
 var smax = 0.1, tiny = 1e-9;
 var closed = (1 - smax) * Math.log(tiny) + smax * Math.log(f.params.xm) - (smax * Math.log(smax) - smax) / f.params.alpha;
-near('expectedLog pareto closed form', K.expectedLog(tiny, 1, f, smax), closed, 1e-6);
+near('expectedLog pareto closed form', K.expectedLog(tiny, 1, 1, 0, f, smax), closed, 1e-6);
 
 // 4. Binary bet closed form.
 var r = K.evaluate(with_({ dist: 'fixed', pt1x: 100e6, pZero: 80, haircut: 0 }));
@@ -48,7 +48,7 @@ near('lognormal mean', ln.mean(1), 1e6 * Math.exp(0.5), 1e-4);
 near('exponential mean', e.mean(1), 1 / e.params.rate, 1e-12);
 
 // 6. Goal seek lands on indifference for every slack variable that has one.
-['salePrice', 'fortune', 'stake', 'pFail', 'haircut', 'pZero', 'pt1p', 'pt1x', 'pt2p', 'pt2x'].forEach(function (key) {
+['salePrice', 'prefs', 'fortune', 'stake', 'pFail', 'haircut', 'pZero', 'pt1p', 'pt1x', 'pt2p', 'pt2x'].forEach(function (key) {
   var s = K.solve(base, key);
   if (s.error) { console.log('INFO no break-even for ' + key + ' (always ' + s.always + ')'); return; }
   var o = {}; o[key] = s.value;
@@ -58,6 +58,21 @@ near('exponential mean', e.mean(1), 1 / e.params.rate, 1e-12);
 // 7. With no failed-deal damage the close probability cannot matter.
 var a = K.evaluate(with_({ haircut: 0, pFail: 5 })), b = K.evaluate(with_({ haircut: 0, pFail: 60 }));
 near('pFail irrelevant when haircut=0', (a.diff > 0) === (b.diff > 0) ? 1 : 0, 1, 0);
+
+// 8. Preferences come off the top of the sale and of every hold outcome.
+var pf = K.evaluate(with_({ dist: 'fixed', pt1x: 100e6, pZero: 80, haircut: 0, pFail: 0, prefs: 15e6 }));
+near('prefs proceeds', pf.proceeds, 0.3 * 5e6, 1e-12);
+near('prefs eSell', pf.eSell, Math.log(500e3 + 1.5e6), 1e-12);
+near('prefs eHold', pf.eHold, 0.8 * Math.log(500e3) + 0.2 * Math.log(500e3 + 0.3 * 85e6), 1e-7);
+near('prefs evHold', pf.evHold, 0.2 * 0.3 * 85e6, 1e-12);
+near('prefs above sale price pays nothing', K.evaluate(with_({ prefs: 25e6 })).proceeds, 0, 0);
+// Exponential is memoryless: E[(X-P)+] = P(X>P)/rate.
+var pe = K.evaluate(with_({ dist: 'exponential', pt1p: 5, pt1x: 50e6, pZero: 0, stake: 100, prefs: 10e6 }));
+var rate = -Math.log(0.05) / 50e6;
+near('prefs exponential evHold', pe.evHold, Math.exp(-rate * 10e6) / rate, 1e-9);
+// Haircut hits company value before preferences are paid.
+var ph = K.evaluate(with_({ dist: 'fixed', pt1x: 100e6, pZero: 80, haircut: 50, pFail: 100, prefs: 15e6 }));
+near('prefs after haircut', ph.eSell, 0.8 * Math.log(500e3) + 0.2 * Math.log(500e3 + 0.3 * 35e6), 1e-7);
 
 var rr = K.evaluate(base);
 console.log('\nbase case:', rr.decision, 'ceHold=$' + K.compact(rr.ceHold), 'ceSell=$' + K.compact(rr.ceSell), 'evHold=' + rr.evHold, 'evSell=' + rr.evSell);

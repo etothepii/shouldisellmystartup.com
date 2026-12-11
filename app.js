@@ -260,7 +260,8 @@
     if (!(top > 0)) top = Math.max(res.proceeds, 1);
     var pay = function (s) {
       var v = stake * (Math.exp(f.lnq(s)) - P);
-      return Math.log(Math.max(v, top / 1e6)) / Math.LN10;   // floor keeps wiped-out scenarios on the axis
+      // Scenarios wiped out by preferences have no place on a log axis, so start the axis six decades below the top.
+      return Math.log(v > 0 ? Math.max(v, top / 1e10) : top / 1e6) / Math.LN10;
     };
     var xs = [pay(Math.min(smax, 0.98)), Math.log(top) / Math.LN10];
     if (res.proceeds > 0) xs.push(Math.log(res.proceeds) / Math.LN10);

@@ -88,14 +88,21 @@ main, .top, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
   background: var(--card); border: 1px solid var(--line); border-radius: 14px;
   padding: 14px 16px; box-shadow: var(--shadow);
 }
-.score.win { border-color: currentColor; }
-.score.win.sell { color: var(--accent); }
-.score.win.hold { color: var(--hold); }
+.score { --pick: var(--accent); --pick-soft: var(--accent-soft); transition: opacity .15s; }
+.score.hold { --pick: var(--hold); --pick-soft: var(--hold-soft); }
+/* The picked card is filled and ringed; the other one steps back. */
+.score.win {
+  background: var(--pick-soft); border-color: var(--pick);
+  box-shadow: 0 0 0 2px var(--pick), 0 10px 28px rgba(0, 0, 0, .12);
+}
+.score.win .big { color: var(--pick); }
+.score.win dl { border-top-color: var(--pick); }
+.score.win .badge { background: var(--pick); color: var(--card); font-size: 11.5px; padding: 2px 10px; }
+.score.win .badge::before { content: "\2713\00a0"; }
+.scores.picked .score:not(.win) { opacity: .55; box-shadow: none; }
 .score > * { color: var(--ink); }
 .score h3 { margin: 0; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .score .badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
-.score.sell .badge { background: var(--accent-soft); color: var(--accent); }
-.score.hold .badge { background: var(--hold-soft); color: var(--hold); }
 .score .big { font: 600 30px/1.2 var(--serif); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .score .cap { font-size: 12px; color: var(--muted); }
 .score dl { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 13px; }

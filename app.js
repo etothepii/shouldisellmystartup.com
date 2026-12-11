@@ -195,6 +195,7 @@
         : 'No break-even could be found for ' + LABELS[key] + ' with the other inputs as they are.');
     }
 
+    $('scores').classList.toggle('picked', !even);
     $('scores').innerHTML = ['sell', 'hold'].map(function (d) {
       var ce = d === 'sell' ? res.ceSell : res.ceHold;
       var ev = d === 'sell' ? res.evSell : res.evHold;
